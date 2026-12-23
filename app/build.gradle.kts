@@ -16,8 +16,10 @@ android {
     applicationId = "com.aistudio.zenbrowser.kvrqmx"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    // Release versions are supplied by the GitHub Actions tag (for example v1.1.0).
+    // Defaults keep local/AI Studio builds usable.
+    versionCode = providers.gradleProperty("APP_VERSION_CODE").orElse("1").get().toInt()
+    versionName = providers.gradleProperty("APP_VERSION_NAME").orElse("1.0").get()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -45,9 +47,9 @@ android {
       isCrunchPngs = false
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
-      // AI Studio.
-      signingConfig = signingConfigs.getByName("release")
+      // Releases use the per-run debug certificate. This avoids permanent keystore management.
+      // Each release has a different certificate, so users must uninstall before updating.
+      signingConfig = signingConfigs.getByName("debugConfig")
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

@@ -44,8 +44,13 @@ android {
 
   buildTypes {
     release {
-      isCrunchPngs = false
-      isMinifyEnabled = false
+      isCrunchPngs = true
+      isMinifyEnabled = true
+      isShrinkResources = true
+      ndk {
+        // Target physical Android devices in release; debug keeps x86/x86_64 for emulators.
+        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Releases use the per-run debug certificate. This avoids permanent keystore management.
       // Each release has a different certificate, so users must uninstall before updating.
@@ -69,6 +74,12 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+  packaging {
+    jniLibs {
+      // Store native ML Kit libraries compressed inside the APK to reduce download size.
+      useLegacyPackaging = true
+    }
   }
 }
 

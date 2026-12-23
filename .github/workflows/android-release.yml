@@ -174,7 +174,7 @@ jobs:
           APK_DEST="${OUT_DIR}/zen-browser-${TAG}.apk"
           cp "${APK_SRC}" "${APK_DEST}"
           echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
-          echo "apk_type=Release build (ephemeral per-run signing; code shrinking disabled for compatibility)" >> "$GITHUB_OUTPUT"
+          echo "apk_type=Release build (ephemeral per-run signing; R8 minified, resource-shrunk, ARM-targeted)" >> "$GITHUB_OUTPUT"
 
       - name: Compute APK checksum and size
         id: apk_meta

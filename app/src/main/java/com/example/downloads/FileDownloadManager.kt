@@ -1,0 +1,189 @@
+package com.example.downloads
+
+import android.app.DownloadManager
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.database.Cursor
+import android.net.Uri
+import android.os.Environment
+import android.webkit.MimeTypeMap
+import android.webkit.URLUtil
+import com.example.browser.SearchHandler
+import com.example.data.BrowserRepository
+import com.example.data.DownloadEntity
+import com.example.data.DownloadKind
+import com.example.data.DownloadStatus
+import java.io.File
+
+/**
+ * Wraps Android DownloadManager with scoped storage Downloads directory integration,
+ * filename sanitization, progress inspection, and safe file opening.
+ */
+class FileDownloadManager(
+    private val context: Context,
+    private val repository: BrowserRepository
+) {
+    private val systemManager: DownloadManager =
+        context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+
+    suspend fun enqueueDownload(
+        url: String,
+        suggestedFilename: String? = null,
+        mimeType: String? = null,
+        contentDisposition: String? = null,
+        kind: DownloadKind = DownloadKind.FILE,
+        userAgent: String? = null
+    ): Result<DownloadEntity> {
+        return runCatching {
+            val safeUrl = SearchHandler.sanitizeNavigationUrl(url)
+                ?: throw IllegalArgumentException("Only HTTP and HTTPS download URLs are supported.")
+
+            val guessedName = suggestedFilename?.takeIf { it.isNotBlank() }
+                ?: URLUtil.guessFileName(safeUrl, contentDisposition, mimeType)
+            val cleanName = sanitizeFilename(guessedName, kind)
+            val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
+                ?: guessMimeFromFilename(cleanName)
+                ?: "application/octet-stream"
+
+            val request = DownloadManager.Request(Uri.parse(safeUrl)).apply {
+                setTitle(cleanName)
+                setDescription(SearchHandler.extractDomain(safeUrl))
+                setMimeType(resolvedMime)
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, cleanName)
+                if (!userAgent.isNullOrBlank()) {
+                    addRequestHeader("User-Agent", userAgent)
+                }
+                setAllowedOverMetered(true)
+                setAllowedOverRoaming(true)
+            }
+
+            val systemId = systemManager.enqueue(request)
+            val entity = DownloadEntity(
+                systemDownloadId = systemId,
+                filename = cleanName,
+                url = safeUrl,
+                sourceDomain = SearchHandler.extractDomain(safeUrl),
+                mimeType = resolvedMime,
+                kind = kind.name,
+                status = DownloadStatus.DOWNLOADING.name
+            )
+            val rowId = repository.insertDownload(entity)
+            entity.copy(id = rowId)
+        }
+    }
+
+    suspend fun refreshActiveDownloads() {
+        val active = repository.getActiveSystemDownloads()
+        for (item in active) {
+            val query = DownloadManager.Query().setFilterById(item.systemDownloadId)
+            var cursor: Cursor? = null
+            try {
+                cursor = systemManager.query(query)
+                if (cursor != null && cursor.moveToFirst()) {
+                    val statusIdx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                    val downloadedIdx = cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)
+                    val totalIdx = cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)
+                    val localUriIdx = cursor.getColumnIndex(DownloadManager.COLUMN_LOCAL_URI)
+                    val reasonIdx = cursor.getColumnIndex(DownloadManager.COLUMN_REASON)
+
+                    val rawStatus = if (statusIdx >= 0) cursor.getInt(statusIdx) else DownloadManager.STATUS_PENDING
+                    val downloaded = if (downloadedIdx >= 0) cursor.getLong(downloadedIdx) else 0L
+                    val total = if (totalIdx >= 0) cursor.getLong(totalIdx) else -1L
+                    val localUri = if (localUriIdx >= 0) cursor.getString(localUriIdx).orEmpty() else ""
+                    val reason = if (reasonIdx >= 0) cursor.getInt(reasonIdx) else 0
+
+                    val mappedStatus = when (rawStatus) {
+                        DownloadManager.STATUS_SUCCESSFUL -> DownloadStatus.COMPLETED
+                        DownloadManager.STATUS_FAILED -> DownloadStatus.FAILED
+                        DownloadManager.STATUS_RUNNING, DownloadManager.STATUS_PAUSED -> DownloadStatus.DOWNLOADING
+                        else -> DownloadStatus.QUEUED
+                    }
+
+                    val errorMsg = if (mappedStatus == DownloadStatus.FAILED) {
+                        mapFailureReason(reason)
+                    } else ""
+
+                    repository.updateDownload(
+                        item.copy(
+                            status = mappedStatus.name,
+                            bytesDownloaded = downloaded,
+                            totalBytes = total,
+                            localUri = localUri,
+                            errorMessage = errorMsg
+                        )
+                    )
+                }
+            } finally {
+                cursor?.close()
+            }
+        }
+    }
+
+    fun openDownloadedFile(item: DownloadEntity): Boolean {
+        val uri: Uri = if (item.systemDownloadId > 0) {
+            systemManager.getUriForDownloadedFile(item.systemDownloadId)
+        } else {
+            null
+        } ?: item.localUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            ?: return false
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, item.mimeType.ifBlank { "*/*" })
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    suspend fun removeRecord(item: DownloadEntity, deleteSystemEntry: Boolean = false) {
+        if (deleteSystemEntry && item.systemDownloadId > 0) {
+            runCatching { systemManager.remove(item.systemDownloadId) }
+        }
+        repository.deleteDownload(item.id)
+    }
+
+    companion object {
+        fun sanitizeFilename(raw: String, kind: DownloadKind): String {
+            val base = File(raw).name
+                .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
+                .trim('.', ' ')
+            val fallbackExt = if (kind == DownloadKind.VIDEO) ".mp4" else ".bin"
+            val result = if (base.isBlank()) "download_${System.currentTimeMillis()}$fallbackExt" else base
+            return result.take(120)
+        }
+
+        fun guessMimeFromFilename(filename: String): String? {
+            val ext = filename.substringAfterLast('.', "").lowercase()
+            if (ext.isEmpty()) return null
+            return MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        }
+
+        fun formatBytes(bytes: Long): String {
+            if (bytes < 0) return "Unknown size"
+            if (bytes < 1024) return "$bytes B"
+            val kb = bytes / 1024.0
+            if (kb < 1024) return String.format("%.1f KB", kb)
+            val mb = kb / 1024.0
+            if (mb < 1024) return String.format("%.1f MB", mb)
+            val gb = mb / 1024.0
+            return String.format("%.2f GB", gb)
+        }
+
+        private fun mapFailureReason(reason: Int): String = when (reason) {
+            DownloadManager.ERROR_CANNOT_RESUME -> "Download cannot be resumed"
+            DownloadManager.ERROR_DEVICE_NOT_FOUND -> "Storage unavailable"
+            DownloadManager.ERROR_FILE_ALREADY_EXISTS -> "File already exists"
+            DownloadManager.ERROR_HTTP_DATA_ERROR -> "Network transfer error"
+            DownloadManager.ERROR_INSUFFICIENT_SPACE -> "Not enough storage space"
+            DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Too many redirects"
+            else -> "Download failed (code $reason)"
+        }
+    }
+}

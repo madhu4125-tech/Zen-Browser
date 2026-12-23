@@ -1,0 +1,57 @@
+package com.example
+
+import com.example.downloads.VideoDetector
+import com.example.passwords.EncryptionManager
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import javax.crypto.KeyGenerator
+
+class EncryptionAndVideoTest {
+
+    @Test
+    fun aesGcmRoundTripsWithDistinctRandomIvs() {
+        val keyGen = KeyGenerator.getInstance("AES").apply { init(256) }
+        val key = keyGen.generateKey()
+
+        val first = EncryptionManager.encryptWithKey(key, "SuperSecret#2026".toCharArray())
+        val second = EncryptionManager.encryptWithKey(key, "SuperSecret#2026".toCharArray())
+
+        assertNotEquals(first.ivBase64, second.ivBase64)
+        assertNotEquals(first.ciphertextBase64, second.ciphertextBase64)
+        assertEquals("SuperSecret#2026", EncryptionManager.decryptWithKey(key, first))
+        assertEquals("SuperSecret#2026", EncryptionManager.decryptWithKey(key, second))
+    }
+
+    @Test
+    fun strongPasswordGeneratorRespectsLengthAndComplexity() {
+        val generated = EncryptionManager.generateStrongPassword(
+            length = 24,
+            includeUppercase = true,
+            includeDigits = true,
+            includeSymbols = true
+        )
+        assertEquals(24, generated.length)
+        assertTrue(generated.any { it.isUpperCase() })
+        assertTrue(generated.any { it.isLowerCase() })
+        assertTrue(generated.any { it.isDigit() })
+    }
+
+    @Test
+    fun videoDetectorAllowsDirectAndFlagsHlsWhileBlockingBlobAndDrm() {
+        val mp4 = VideoDetector.detect("https://cdn.example.org/clips/talk.mp4")
+        assertNotNull(mp4)
+        assertEquals("MP4", mp4?.formatLabel)
+
+        val hls = VideoDetector.detect("https://cdn.example.org/stream/index.m3u8")
+        assertNotNull(hls)
+        assertTrue(hls?.isStreamPlaylist == true)
+
+        assertNull(VideoDetector.detect("blob:https://example.org/1234-5678"))
+        assertNull(VideoDetector.detect("https://cdn.example.org/drm/license.mp4"))
+        assertNull(VideoDetector.detect("javascript:void(0)"))
+    }
+}

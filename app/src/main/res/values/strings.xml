@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">Zen Browser</string>
+    <string name="app_wordmark">Zen Browser</string>
+    <string name="autofill_service_description">Autofill logins from your encrypted local vault with biometric verification.</string>
+</resources>

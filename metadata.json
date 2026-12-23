@@ -1,0 +1,6 @@
+{
+  "name": "Zen Browser",
+  "description": "A minimal, editorial, privacy-first Android browser with on-device translation, tracker blocking, built-in downloads, and a biometric-protected local password vault.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

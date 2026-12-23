@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v1.1.0)'
         required: true
-        default: 'v1.0.0'
+        default: 'v1.1.0'
         type: string
 
 permissions:
@@ -99,12 +99,25 @@ jobs:
             TAG="${REF_NAME}"
           fi
           TAG="$(echo "${TAG}" | tr -d '[:space:]')"
-          if [ -z "${TAG}" ]; then
-            echo "::error::Release tag cannot be empty."
+          if [[ ! "${TAG}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::Tag must use semantic versioning, for example v1.1.0."
+            exit 1
+          fi
+          MAJOR="${BASH_REMATCH[1]}"
+          MINOR="${BASH_REMATCH[2]}"
+          PATCH="${BASH_REMATCH[3]}"
+          if (( MINOR > 999 || PATCH > 999 )); then
+            echo "::error::Minor and patch components must be below 1000."
+            exit 1
+          fi
+          VERSION_CODE=$((MAJOR * 1000000 + MINOR * 1000 + PATCH))
+          if (( VERSION_CODE < 1 || VERSION_CODE > 2100000000 )); then
+            echo "::error::Calculated Android versionCode is outside the supported range."
             exit 1
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "clean=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
 
       - name: Ensure Gradle wrapper is executable and debug keystore exists
         shell: bash
@@ -136,52 +149,32 @@ jobs:
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest --no-daemon --no-configuration-cache
 
-      - name: Build APK (Signed Release if secrets exist, otherwise Debug)
+      - name: Build optimised release APK
         id: build_apk
         shell: bash
         env:
           TAG: ${{ steps.version.outputs.tag }}
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_CODE: ${{ steps.version.outputs.version_code }}
+          VERSION_NAME: ${{ steps.version.outputs.clean }}
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/release_out"
           mkdir -p "${OUT_DIR}"
 
-          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
-            # Note: app/build.gradle.kts uses keyAlias = "upload" for release signing.
-            echo "Release signing secrets detected. Building signed release APK..."
-            KEYSTORE_FILE="${RUNNER_TEMP}/upload-keystore.jks"
-            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${KEYSTORE_FILE}"
-            export KEYSTORE_PATH="${KEYSTORE_FILE}"
+          ./gradlew :app:assembleRelease \
+            -PAPP_VERSION_CODE="${VERSION_CODE}" \
+            -PAPP_VERSION_NAME="${VERSION_NAME}" \
+            --no-daemon --no-configuration-cache
 
-            ./gradlew :app:assembleRelease --no-daemon --no-configuration-cache
-            rm -f "${KEYSTORE_FILE}"
-
-            APK_SRC="app/build/outputs/apk/release/app-release.apk"
-            if [ ! -f "${APK_SRC}" ]; then
-              echo "::error::Expected release APK not found at ${APK_SRC}"
-              exit 1
-            fi
-            APK_DEST="${OUT_DIR}/zen-browser-${TAG}-release.apk"
-            cp "${APK_SRC}" "${APK_DEST}"
-            echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
-            echo "apk_type=Signed Release APK" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Release signing secrets not configured. Building installable debug APK."
-            ./gradlew :app:assembleDebug --no-daemon --no-configuration-cache
-
-            APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
-            if [ ! -f "${APK_SRC}" ]; then
-              echo "::error::Expected debug APK not found at ${APK_SRC}"
-              exit 1
-            fi
-            APK_DEST="${OUT_DIR}/zen-browser-${TAG}-debug.apk"
-            cp "${APK_SRC}" "${APK_DEST}"
-            echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
-            echo "apk_type=Debug APK (add KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets for signed releases)" >> "$GITHUB_OUTPUT"
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "${APK_SRC}" ]; then
+            echo "::error::Expected release APK not found at ${APK_SRC}"
+            exit 1
           fi
+          APK_DEST="${OUT_DIR}/zen-browser-${TAG}.apk"
+          cp "${APK_SRC}" "${APK_DEST}"
+          echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
+          echo "apk_type=Release build (ephemeral per-run signing)" >> "$GITHUB_OUTPUT"
 
       - name: Compute APK checksum and size
         id: apk_meta
@@ -192,6 +185,9 @@ jobs:
           set -euo pipefail
           SIZE="$(du -h "${APK}" | cut -f1)"
           SHA256="$(sha256sum "${APK}" | cut -d' ' -f1)"
+          CHECKSUM_FILE="${APK}.sha256"
+          printf '%s  %s\n' "${SHA256}" "$(basename "${APK}")" > "${CHECKSUM_FILE}"
+          echo "checksum_path=${CHECKSUM_FILE}" >> "$GITHUB_OUTPUT"
           echo "size=${SIZE}" >> "$GITHUB_OUTPUT"
           echo "sha256=${SHA256}" >> "$GITHUB_OUTPUT"
 
@@ -209,6 +205,7 @@ jobs:
 
           **Build type:** ${APK_TYPE}
           **APK size:** ${APK_SIZE}
+          **Installation note:** Uninstall the previous version before installing this release. App data will be removed.
           **SHA-256:** \`${APK_SHA256}\`
 
           ### Highlights
@@ -242,10 +239,10 @@ jobs:
           NOTES="${RUNNER_TEMP}/release_notes.md"
 
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${APK}" --clobber
+            gh release upload "${TAG}" "${APK}" "${{ steps.apk_meta.outputs.checksum_path }}" --clobber
             gh release edit "${TAG}" --notes-file "${NOTES}"
           else
-            gh release create "${TAG}" "${APK}" \
+            gh release create "${TAG}" "${APK}" "${{ steps.apk_meta.outputs.checksum_path }}" \
               --target "${TARGET_SHA}" \
               --title "Zen Browser ${TAG}" \
               --notes-file "${NOTES}"

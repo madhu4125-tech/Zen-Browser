@@ -156,10 +156,33 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.clean }}
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
           OUT_DIR="${RUNNER_TEMP}/release_out"
           mkdir -p "${OUT_DIR}"
+
+          TMP_KEYSTORE="${RUNNER_TEMP}/upload-keystore.jks"
+          trap 'rm -f "${TMP_KEYSTORE}"' EXIT
+
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            echo "Configuring permanent release signing keystore..."
+            printf '%s' "${KEYSTORE_BASE64}" | tr -d '\r\n ' | base64 --decode > "${TMP_KEYSTORE}"
+            if ! keytool -list -keystore "${TMP_KEYSTORE}" -alias upload -storepass "${STORE_PASSWORD}" >/dev/null 2>&1; then
+              echo "::error::Failed to verify keystore alias 'upload'. Check KEYSTORE_BASE64 and STORE_PASSWORD."
+              exit 1
+            fi
+            export KEYSTORE_PATH="${TMP_KEYSTORE}"
+            SIGNING_MODE="Signed release build (permanent key — supports in-place updates; R8 minified, resource-shrunk, ARM-targeted)"
+            INSTALL_NOTE="Install directly over the previous release signed with the same key to keep all data. (If upgrading from an older debug-signed build, export an encrypted vault backup, uninstall once, then install this APK.)"
+          else
+            echo "::warning::Release signing secrets not set; falling back to ephemeral debugConfig signing."
+            unset KEYSTORE_PATH STORE_PASSWORD KEY_PASSWORD
+            SIGNING_MODE="Release build (ephemeral per-run signing; R8 minified, resource-shrunk, ARM-targeted)"
+            INSTALL_NOTE="Uninstall the previous version before installing this release (app data will be removed). Configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets for in-place updates."
+          fi
 
           ./gradlew :app:assembleRelease \
             -PAPP_VERSION_CODE="${VERSION_CODE}" \
@@ -174,7 +197,8 @@ jobs:
           APK_DEST="${OUT_DIR}/zen-browser-${TAG}.apk"
           cp "${APK_SRC}" "${APK_DEST}"
           echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
-          echo "apk_type=Release build (ephemeral per-run signing; R8 minified, resource-shrunk, ARM-targeted)" >> "$GITHUB_OUTPUT"
+          echo "apk_type=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
+          echo "install_note=${INSTALL_NOTE}" >> "$GITHUB_OUTPUT"
 
       - name: Compute APK checksum and size
         id: apk_meta
@@ -196,6 +220,7 @@ jobs:
         env:
           TAG: ${{ steps.version.outputs.tag }}
           APK_TYPE: ${{ steps.build_apk.outputs.apk_type }}
+          INSTALL_NOTE: ${{ steps.build_apk.outputs.install_note }}
           APK_SIZE: ${{ steps.apk_meta.outputs.size }}
           APK_SHA256: ${{ steps.apk_meta.outputs.sha256 }}
         run: |
@@ -205,7 +230,7 @@ jobs:
 
           **Build type:** ${APK_TYPE}
           **APK size:** ${APK_SIZE}
-          **Installation note:** Uninstall the previous version before installing this release. App data will be removed.
+          **Installation note:** ${INSTALL_NOTE}
           **SHA-256:** \`${APK_SHA256}\`
 
           ### Highlights
@@ -224,7 +249,7 @@ jobs:
           - No browser prevents first-party website tracking, browser fingerprinting, server logs, or search-engine logging.
 
           ### Installation
-          Download the APK from **Assets** below. Uninstall the currently installed browser first, then install this APK. Uninstalling removes local bookmarks, history, settings, and saved passwords.
+          Download the APK from **Assets** below and follow the installation note above.
           EOF
 
       - name: Publish GitHub Release with APK asset

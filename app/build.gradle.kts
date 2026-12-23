@@ -52,9 +52,17 @@ android {
         abiFilters += listOf("arm64-v8a", "armeabi-v7a")
       }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      // Releases use the per-run debug certificate. This avoids permanent keystore management.
-      // Each release has a different certificate, so users must uninstall before updating.
-      signingConfig = signingConfigs.getByName("debugConfig")
+      // Uses permanent release signing when GitHub Actions secrets are provided (enables in-place updates).
+      // Falls back to debugConfig for local/AI Studio builds or before signing secrets are configured.
+      signingConfig = if (
+        !System.getenv("KEYSTORE_PATH").isNullOrBlank() &&
+        !System.getenv("STORE_PASSWORD").isNullOrBlank() &&
+        !System.getenv("KEY_PASSWORD").isNullOrBlank()
+      ) {
+        signingConfigs.getByName("release")
+      } else {
+        signingConfigs.getByName("debugConfig")
+      }
     }
     debug {
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in

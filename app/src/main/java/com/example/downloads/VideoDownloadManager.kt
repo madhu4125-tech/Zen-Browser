@@ -42,28 +42,60 @@ class VideoDownloadManager(
 
         // Check obvious direct extension first before making a network request.
         val quickMatch = VideoDetector.detect(safeUrl)
-        val request = Request.Builder()
+        val userAgent = "Mozilla/5.0 (Android) ZenBrowser/1.2.0"
+        val headRequest = Request.Builder()
             .url(safeUrl)
             .head()
-            .header("User-Agent", "Mozilla/5.0 (Android) Browser/1.0")
+            .header("User-Agent", userAgent)
             .build()
 
         val inspected = runCatching {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    return@use quickMatch?.copy(
+            val headOutcome = client.newCall(headRequest).execute().use { response ->
+                when {
+                    response.isSuccessful -> {
+                        val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()
+                        val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
+                        val detected = VideoDetector.detect(
+                            url = response.request.url.toString(),
+                            mimeType = contentType,
+                            sourceDomain = SearchHandler.extractDomain(safeUrl)
+                        ) ?: quickMatch
+                        detected?.copy(contentLengthBytes = contentLength) to false
+                    }
+                    response.code == 403 || response.code == 405 -> null to true
+                    else -> quickMatch?.copy(
                         note = "Server returned HTTP ${response.code}. Access may require authentication."
-                    )
+                    ) to false
                 }
-                val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()
-                val contentLength = response.header("Content-Length")?.toLongOrNull() ?: -1L
-                val detected = VideoDetector.detect(
-                    url = response.request.url.toString(),
-                    mimeType = contentType,
-                    sourceDomain = SearchHandler.extractDomain(safeUrl)
-                ) ?: quickMatch
+            }
 
-                detected?.copy(contentLengthBytes = contentLength)
+            if (headOutcome.second) {
+                // Fallback for servers/CDNs that reject HEAD requests
+                val rangeRequest = Request.Builder()
+                    .url(safeUrl)
+                    .get()
+                    .header("User-Agent", userAgent)
+                    .header("Range", "bytes=0-0")
+                    .build()
+                client.newCall(rangeRequest).execute().use { response ->
+                    if (!response.isSuccessful && response.code != 206) {
+                        return@use quickMatch?.copy(
+                            note = "Server returned HTTP ${response.code}. Access may require authentication."
+                        )
+                    }
+                    val contentType = response.header("Content-Type")?.substringBefore(';')?.trim()
+                    val totalSize = parseContentRangeTotal(response.header("Content-Range"))
+                        ?: response.header("Content-Length")?.toLongOrNull()
+                        ?: -1L
+                    val detected = VideoDetector.detect(
+                        url = response.request.url.toString(),
+                        mimeType = contentType,
+                        sourceDomain = SearchHandler.extractDomain(safeUrl)
+                    ) ?: quickMatch
+                    detected?.copy(contentLengthBytes = totalSize)
+                }
+            } else {
+                headOutcome.first
             }
         }.getOrNull() ?: quickMatch
 
@@ -74,6 +106,13 @@ class VideoDownloadManager(
         } else {
             VideoInspectResult.Supported(inspected)
         }
+    }
+
+    internal fun parseContentRangeTotal(header: String?): Long? {
+        if (header.isNullOrBlank()) return null
+        val slashPart = header.substringAfter('/', "").trim()
+        if (slashPart == "*" || slashPart.isEmpty()) return null
+        return slashPart.toLongOrNull()
     }
 
     suspend fun startVideoDownload(video: DetectedVideo): Result<DownloadEntity> {

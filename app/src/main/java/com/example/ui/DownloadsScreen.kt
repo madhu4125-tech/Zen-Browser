@@ -24,6 +24,8 @@ import androidx.compose.material.icons.outlined.AddLink
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -53,6 +55,8 @@ import com.example.downloads.FileDownloadManager
 fun DownloadsScreen(
     downloads: List<DownloadEntity>,
     onOpenFile: (DownloadEntity) -> Unit,
+    onShareFile: (DownloadEntity) -> Unit,
+    onRetryDownload: (DownloadEntity) -> Unit,
     onRemoveRecord: (DownloadEntity) -> Unit,
     onOpenVideoUrlDownloader: () -> Unit,
     modifier: Modifier = Modifier
@@ -176,6 +180,8 @@ fun DownloadsScreen(
                         DownloadRowCard(
                             item = item,
                             onOpen = { onOpenFile(item) },
+                            onShare = { onShareFile(item) },
+                            onRetry = { onRetryDownload(item) },
                             onRemove = { onRemoveRecord(item) }
                         )
                     }
@@ -217,6 +223,8 @@ private fun SectionPill(
 private fun DownloadRowCard(
     item: DownloadEntity,
     onOpen: () -> Unit,
+    onShare: () -> Unit,
+    onRetry: () -> Unit,
     onRemove: () -> Unit
 ) {
     val status = runCatching { DownloadStatus.valueOf(item.status) }.getOrDefault(DownloadStatus.QUEUED)
@@ -297,18 +305,44 @@ private fun DownloadRowCard(
                         DownloadStatus.COMPLETED -> MaterialTheme.colorScheme.tertiary
                         DownloadStatus.FAILED -> MaterialTheme.colorScheme.error
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
-                    }
+                    },
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                if (status == DownloadStatus.COMPLETED) {
-                    TextButton(onClick = onOpen) {
-                        Icon(
-                            imageVector = Icons.Outlined.FolderOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Open")
+                when (status) {
+                    DownloadStatus.COMPLETED -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = onShare) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Share,
+                                    contentDescription = "Share ${item.filename}",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            TextButton(onClick = onOpen) {
+                                Icon(
+                                    imageVector = Icons.Outlined.FolderOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Open")
+                            }
+                        }
                     }
+                    DownloadStatus.FAILED, DownloadStatus.CANCELLED -> {
+                        TextButton(onClick = onRetry) {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Retry")
+                        }
+                    }
+                    else -> Unit
                 }
             }
         }

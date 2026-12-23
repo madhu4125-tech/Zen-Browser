@@ -114,6 +114,13 @@ class FileDownloadManager(
                             errorMessage = errorMsg
                         )
                     )
+                } else {
+                    repository.updateDownload(
+                        item.copy(
+                            status = DownloadStatus.CANCELLED.name,
+                            errorMessage = "Removed from Downloads manager"
+                        )
+                    )
                 }
             } finally {
                 cursor?.close()
@@ -121,13 +128,16 @@ class FileDownloadManager(
         }
     }
 
-    fun openDownloadedFile(item: DownloadEntity): Boolean {
-        val uri: Uri = if (item.systemDownloadId > 0) {
-            systemManager.getUriForDownloadedFile(item.systemDownloadId)
+    private fun resolveUri(item: DownloadEntity): Uri? {
+        return (if (item.systemDownloadId > 0) {
+            runCatching { systemManager.getUriForDownloadedFile(item.systemDownloadId) }.getOrNull()
         } else {
             null
-        } ?: item.localUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
-            ?: return false
+        }) ?: item.localUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+    }
+
+    fun openDownloadedFile(item: DownloadEntity): Boolean {
+        val uri = resolveUri(item) ?: return false
 
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, item.mimeType.ifBlank { "*/*" })
@@ -136,6 +146,26 @@ class FileDownloadManager(
         }
         return try {
             context.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    fun shareDownloadedFile(item: DownloadEntity): Boolean {
+        val uri = resolveUri(item) ?: return false
+        val mime = item.mimeType.ifBlank { "*/*" }
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, item.filename)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Share ${item.filename}").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return try {
+            context.startActivity(chooser)
             true
         } catch (_: ActivityNotFoundException) {
             false

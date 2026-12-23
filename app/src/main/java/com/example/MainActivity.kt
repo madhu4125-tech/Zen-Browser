@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -82,6 +84,19 @@ class MainActivity : FragmentActivity() {
             val downloadedModels by viewModel.downloadedModels.collectAsStateWithLifecycle()
             val videoInspectState by viewModel.videoInspectState.collectAsStateWithLifecycle()
             val isInspectingVideo by viewModel.isInspectingVideo.collectAsStateWithLifecycle()
+            val pendingVaultPrefill by viewModel.pendingVaultPrefill.collectAsStateWithLifecycle()
+
+            // Block screenshots, screen recording, and recents previews while Password Vault is open.
+            DisposableEffect(secondary) {
+                if (secondary == SecondaryScreen.PASSWORD_VAULT) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                } else {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                onDispose {
+                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+            }
 
             val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
             val isBookmarked = remember(bookmarks, activeTab.url) {
@@ -163,6 +178,9 @@ class MainActivity : FragmentActivity() {
                                     revealedId = revealedId,
                                     revealedPassword = revealedPass,
                                     csvPreviewItems = csvPreview,
+                                    initialPrefillName = pendingVaultPrefill?.first.orEmpty(),
+                                    initialPrefillUrl = pendingVaultPrefill?.second.orEmpty(),
+                                    onConsumePrefill = viewModel::consumeVaultPrefill,
                                     onRequestBiometric = { title, subtitle, onSuccess ->
                                         BiometricAuthManager.authenticateForAccess(
                                             activity = this@MainActivity,
@@ -311,6 +329,8 @@ class MainActivity : FragmentActivity() {
                                     PrimaryDestination.DOWNLOADS -> DownloadsScreen(
                                         downloads = downloads,
                                         onOpenFile = viewModel::openDownloadFile,
+                                        onShareFile = viewModel::shareDownloadFile,
+                                        onRetryDownload = viewModel::retryDownload,
                                         onRemoveRecord = viewModel::removeDownloadRecord,
                                         onOpenVideoUrlDownloader = { viewModel.openSecondary(SecondaryScreen.VIDEO_DOWNLOADER) }
                                     )

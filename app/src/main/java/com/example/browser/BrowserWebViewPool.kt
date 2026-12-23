@@ -25,6 +25,7 @@ import com.example.translation.PageTranslator
 import com.example.translation.TranslationBridge
 import com.example.translation.TranslationUiState
 import org.json.JSONArray
+import org.json.JSONTokener
 import java.util.concurrent.atomic.AtomicReference
 
 data class PendingDownloadPrompt(
@@ -63,7 +64,8 @@ class BrowserWebViewPool(
         onDownloadRequest: (PendingDownloadPrompt) -> Unit,
         onTextBatchForTranslation: (tabId: String, originUrl: String, jsonPayload: String) -> Unit,
         onArticleExtracted: (tabId: String, originUrl: String, jsonPayload: String) -> Unit,
-        onExternalUrl: (Uri) -> Unit
+        onExternalUrl: (Uri) -> Unit,
+        onHistoryUpdated: (tabId: String, url: String, canBack: Boolean, canForward: Boolean) -> Unit = { _, _, _, _ -> }
     ): WebView {
         liveViews[tab.id]?.let { existing ->
             PrivacyManager.applyToWebView(existing, preferencesProvider(), tab.desktopMode)
@@ -184,6 +186,14 @@ class BrowserWebViewPool(
                     }
                 }
 
+                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                    super.doUpdateVisitedHistory(view, url, isReload)
+                    if (view != null && !url.isNullOrBlank()) {
+                        currentUrlRef.set(url)
+                        onHistoryUpdated(tab.id, url, view.canGoBack(), view.canGoForward())
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     if (view == null || url.isNullOrBlank()) return
                     currentUrlRef.set(url)
@@ -199,11 +209,9 @@ class BrowserWebViewPool(
                         view.evaluateJavascript(PageTranslator.DETECT_VIDEO_ELEMENTS_JS) { raw ->
                             val domain = SearchHandler.extractDomain(url)
                             runCatching {
-                                val cleaned = raw?.trim()?.removeSurrounding("\"")
-                                    ?.replace("\\\"", "\"")
-                                    ?.replace("\\\\", "\\")
-                                    ?: return@runCatching
-                                val arr = JSONArray(cleaned)
+                                if (raw.isNullOrBlank() || raw == "null") return@runCatching
+                                val decoded = JSONTokener(raw).nextValue() as? String ?: return@runCatching
+                                val arr = JSONArray(decoded)
                                 for (i in 0 until arr.length()) {
                                     val src = arr.optString(i)
                                     val detected = VideoDetector.detect(src, sourceDomain = domain)

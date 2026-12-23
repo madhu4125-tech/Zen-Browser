@@ -51,6 +51,8 @@ class PasswordRepository(
         return passwordDao.findExact(origin, username)
     }
 
+    suspend fun findById(id: Long): PasswordEntity? = passwordDao.findById(id)
+
     suspend fun getAllSnapshot(): List<PasswordEntity> = passwordDao.getAllSnapshot()
 
     suspend fun saveCredential(
@@ -73,6 +75,7 @@ class PasswordRepository(
 
             val encrypted = encryptionManager.encrypt(plaintextPassword)
             val now = System.currentTimeMillis()
+            val existingCreatedAt = if (id > 0L) passwordDao.findById(id)?.createdAt ?: now else now
             val entity = PasswordEntity(
                 id = id,
                 name = name.trim().ifBlank { SearchHandler.extractDomain(normalizedUrl) },
@@ -82,10 +85,44 @@ class PasswordRepository(
                 encryptedPasswordBase64 = encrypted.ciphertextBase64,
                 ivBase64 = encrypted.ivBase64,
                 notes = notes.trim(),
-                createdAt = now,
+                createdAt = existingCreatedAt,
                 updatedAt = now
             )
             passwordDao.upsert(entity)
+        }
+    }
+
+    /**
+     * Updates credential metadata while preserving the existing encrypted password ciphertext and IV.
+     */
+    suspend fun updateCredentialMetadata(
+        id: Long,
+        name: String,
+        url: String,
+        username: String,
+        notes: String = ""
+    ): Result<Long> {
+        return runCatching {
+            val existing = passwordDao.findById(id)
+                ?: throw IllegalArgumentException("Saved credential could not be found.")
+            val normalizedUrl = SearchHandler.resolveInputToUrl(url)
+                ?.takeIf { SearchHandler.isLikelyUrl(url) || url.startsWith("http") }
+                ?: throw IllegalArgumentException("Please enter a valid website URL.")
+            val origin = SearchHandler.extractOrigin(normalizedUrl)
+                ?: throw IllegalArgumentException("Could not determine website origin.")
+            val cleanUser = username.trim()
+            if (cleanUser.isEmpty()) throw IllegalArgumentException("Username cannot be empty.")
+
+            val updated = existing.copy(
+                name = name.trim().ifBlank { SearchHandler.extractDomain(normalizedUrl) },
+                url = normalizedUrl,
+                origin = origin,
+                username = cleanUser,
+                notes = notes.trim(),
+                updatedAt = System.currentTimeMillis()
+            )
+            passwordDao.update(updated)
+            id
         }
     }
 

@@ -45,6 +45,9 @@ interface HistoryDao {
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM history WHERE id NOT IN (SELECT id FROM history ORDER BY visitedAt DESC LIMIT :maxRows)")
+    suspend fun trimToMax(maxRows: Int)
+
     @Query("DELETE FROM history")
     suspend fun clearAll()
 }

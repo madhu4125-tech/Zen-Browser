@@ -78,6 +78,7 @@ class BrowserRepository(
                 visitedAt = System.currentTimeMillis()
             )
         )
+        historyDao.trimToMax(2000)
     }
 
     suspend fun deleteHistoryItem(id: Long) = historyDao.deleteById(id)

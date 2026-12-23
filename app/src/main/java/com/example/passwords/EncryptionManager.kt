@@ -52,8 +52,8 @@ class EncryptionManager {
                 val encrypted = cipher.doFinal(bytes)
                 val iv = cipher.iv
                 EncryptedPayload(
-                    ciphertextBase64 = java.util.Base64.getEncoder().encodeToString(encrypted),
-                    ivBase64 = java.util.Base64.getEncoder().encodeToString(iv)
+                    ciphertextBase64 = encodeBase64Compat(encrypted),
+                    ivBase64 = encodeBase64Compat(iv)
                 )
             } finally {
                 bytes.fill(0)
@@ -73,9 +73,30 @@ class EncryptionManager {
             }
         }
 
-        private fun decodeBase64Compat(encoded: String): ByteArray {
-            return runCatching { java.util.Base64.getDecoder().decode(encoded) }
-                .getOrElse { Base64.decode(encoded, Base64.NO_WRAP) }
+        internal fun encodeBase64Compat(bytes: ByteArray): String {
+            return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                java.util.Base64.getEncoder().encodeToString(bytes)
+            } else {
+                try {
+                    Base64.encodeToString(bytes, Base64.NO_WRAP)
+                } catch (_: Throwable) {
+                    // Fallback for local JVM unit tests where android.util.Base64 is not mocked
+                    java.util.Base64.getEncoder().encodeToString(bytes)
+                }
+            }
+        }
+
+        internal fun decodeBase64Compat(encoded: String): ByteArray {
+            return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                java.util.Base64.getDecoder().decode(encoded)
+            } else {
+                try {
+                    Base64.decode(encoded, Base64.NO_WRAP)
+                } catch (_: Throwable) {
+                    // Fallback for local JVM unit tests where android.util.Base64 is not mocked
+                    java.util.Base64.getDecoder().decode(encoded)
+                }
+            }
         }
 
         fun generateStrongPassword(
@@ -113,8 +134,15 @@ class EncryptionManager {
             return String(chars).also { chars.fill('\u0000') }
         }
 
-        fun deriveKeyFromPassphrase(passphrase: CharArray, salt: ByteArray): SecretKey {
-            val spec = PBEKeySpec(passphrase, salt, BACKUP_ITERATIONS, KEY_BITS)
+        fun deriveKeyFromPassphrase(
+            passphrase: CharArray,
+            salt: ByteArray,
+            iterations: Int = BACKUP_ITERATIONS
+        ): SecretKey {
+            require(iterations in MIN_BACKUP_ITERATIONS..MAX_BACKUP_ITERATIONS) {
+                "Unsupported backup key derivation iteration count."
+            }
+            val spec = PBEKeySpec(passphrase, salt, iterations, KEY_BITS)
             val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
             val encoded = factory.generateSecret(spec).encoded
             spec.clearPassword()
@@ -124,6 +152,9 @@ class EncryptionManager {
                 encoded.fill(0)
             }
         }
+
+        private const val MIN_BACKUP_ITERATIONS = 10_000
+        private const val MAX_BACKUP_ITERATIONS = 500_000
     }
 
     private fun getOrCreateKeystoreKey(): SecretKey {
@@ -169,20 +200,19 @@ class EncryptionManager {
     fun encryptBackup(jsonPayload: String, passphrase: CharArray): String {
         val salt = ByteArray(BACKUP_SALT_BYTES).also { SecureRandom().nextBytes(it) }
         val iv = ByteArray(GCM_IV_BYTES).also { SecureRandom().nextBytes(it) }
-        val key = deriveKeyFromPassphrase(passphrase, salt)
         val plainBytes = jsonPayload.toByteArray(StandardCharsets.UTF_8)
         return try {
+            val key = deriveKeyFromPassphrase(passphrase, salt, BACKUP_ITERATIONS)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             val encrypted = cipher.doFinal(plainBytes)
-            val enc = java.util.Base64.getEncoder()
             org.json.JSONObject().apply {
                 put("version", 1)
                 put("kdf", "PBKDF2WithHmacSHA256")
                 put("iterations", BACKUP_ITERATIONS)
-                put("salt", enc.encodeToString(salt))
-                put("iv", enc.encodeToString(iv))
-                put("data", enc.encodeToString(encrypted))
+                put("salt", encodeBase64Compat(salt))
+                put("iv", encodeBase64Compat(iv))
+                put("data", encodeBase64Compat(encrypted))
             }.toString()
         } finally {
             plainBytes.fill(0)
@@ -191,16 +221,31 @@ class EncryptionManager {
     }
 
     fun decryptBackup(envelopeJson: String, passphrase: CharArray): String {
-        val obj = org.json.JSONObject(envelopeJson)
-        val salt = decodeBase64Compat(obj.getString("salt"))
-        val iv = decodeBase64Compat(obj.getString("iv"))
-        val data = decodeBase64Compat(obj.getString("data"))
-        val key = deriveKeyFromPassphrase(passphrase, salt)
         return try {
+            val obj = org.json.JSONObject(envelopeJson)
+            val version = obj.optInt("version", -1)
+            require(version == 1) { "Unsupported backup format version." }
+            val kdf = obj.optString("kdf", "")
+            require(kdf == "PBKDF2WithHmacSHA256") { "Unsupported backup key derivation algorithm." }
+            val iterations = obj.optInt("iterations", -1)
+            require(iterations in MIN_BACKUP_ITERATIONS..MAX_BACKUP_ITERATIONS) {
+                "Invalid backup iteration count."
+            }
+            val salt = decodeBase64Compat(obj.getString("salt"))
+            val iv = decodeBase64Compat(obj.getString("iv"))
+            val data = decodeBase64Compat(obj.getString("data"))
+            require(salt.size >= 8 && iv.size == GCM_IV_BYTES && data.isNotEmpty()) {
+                "Corrupted backup envelope parameters."
+            }
+            val key = deriveKeyFromPassphrase(passphrase, salt, iterations)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
             val decrypted = cipher.doFinal(data)
-            String(decrypted, StandardCharsets.UTF_8).also { decrypted.fill(0) }
+            try {
+                String(decrypted, StandardCharsets.UTF_8)
+            } finally {
+                decrypted.fill(0)
+            }
         } finally {
             passphrase.fill('\u0000')
         }

@@ -301,6 +301,21 @@ fun BrowserScreen(
                                         }
                                     }
                                 )
+                                if (!tab.isBlank) {
+                                    DropdownMenuItem(
+                                        text = { Text("Save login") },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Lock, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.openVaultWithPrefill(
+                                                name = tab.title.ifBlank { tab.domain },
+                                                url = tab.url
+                                            )
+                                        }
+                                    )
+                                }
                                 if (tab.detectedVideos.isNotEmpty()) {
                                     DropdownMenuItem(
                                         text = { Text("Detected videos (${tab.detectedVideos.size})") },
@@ -321,7 +336,7 @@ fun BrowserScreen(
                                     },
                                     onClick = {
                                         showOverflowMenu = false
-                                        viewModel.copySensitiveText("Page URL", tab.url)
+                                        viewModel.copyPlainText("Page URL", tab.url)
                                     }
                                 )
                             }
@@ -448,7 +463,8 @@ fun BrowserScreen(
                                     onArticleExtracted = { _, origin, json ->
                                         viewModel.handleExtractedArticle(origin, json)
                                     },
-                                    onExternalUrl = viewModel::onExternalUrl
+                                    onExternalUrl = viewModel::onExternalUrl,
+                                    onHistoryUpdated = viewModel::onHistoryUpdated
                                 ).apply {
                                     layoutParams = ViewGroup.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT,

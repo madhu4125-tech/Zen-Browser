@@ -206,6 +206,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _isInspectingVideo = MutableStateFlow(false)
     val isInspectingVideo: StateFlow<Boolean> = _isInspectingVideo.asStateFlow()
 
+    private val _pendingVaultPrefill = MutableStateFlow<Pair<String, String>?>(null)
+    val pendingVaultPrefill: StateFlow<Pair<String, String>?> = _pendingVaultPrefill.asStateFlow()
+
     private val _events = MutableSharedFlow<VaultEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<VaultEvent> = _events.asSharedFlow()
 
@@ -261,6 +264,15 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         if (screen == SecondaryScreen.READING_MODE) {
             extractArticleForActiveTab()
         }
+    }
+
+    fun openVaultWithPrefill(name: String, url: String) {
+        _pendingVaultPrefill.value = name.trim() to url.trim()
+        openSecondary(SecondaryScreen.PASSWORD_VAULT)
+    }
+
+    fun consumeVaultPrefill() {
+        _pendingVaultPrefill.value = null
     }
 
     fun openSettingsCategory(category: SettingsCategory?) {
@@ -430,6 +442,17 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     fun onTitleChanged(tabId: String, title: String) {
         tabManager.updateTab(tabId) { it.copy(title = title) }
+    }
+
+    fun onHistoryUpdated(tabId: String, url: String, canBack: Boolean, canForward: Boolean) {
+        tabManager.updateTab(tabId) {
+            it.copy(
+                url = url,
+                domain = SearchHandler.extractDomain(url),
+                canGoBack = canBack,
+                canGoForward = canForward
+            )
+        }
     }
 
     fun onFaviconChanged(tabId: String, icon: Bitmap?) {
@@ -733,6 +756,33 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun shareDownloadFile(item: DownloadEntity) {
+        if (!fileDownloadManager.shareDownloadedFile(item)) {
+            emitMessage("No app available to share this file.")
+        }
+    }
+
+    fun retryDownload(item: DownloadEntity) {
+        viewModelScope.launch {
+            val kind = runCatching { DownloadKind.valueOf(item.kind) }.getOrDefault(DownloadKind.FILE)
+            val res = fileDownloadManager.enqueueDownload(
+                url = item.url,
+                suggestedFilename = item.filename,
+                mimeType = item.mimeType.takeIf { it.isNotBlank() },
+                kind = kind
+            )
+            emitMessage(
+                res.fold(
+                    onSuccess = {
+                        withContext(Dispatchers.IO) { fileDownloadManager.removeRecord(item) }
+                        "Retrying ${it.filename}"
+                    },
+                    onFailure = { it.message ?: "Retry failed." }
+                )
+            )
+        }
+    }
+
     fun removeDownloadRecord(item: DownloadEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             fileDownloadManager.removeRecord(item)
@@ -792,6 +842,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    fun copyPlainText(label: String, text: String) {
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
+        emitMessage("Link copied to clipboard.")
+    }
+
     fun copySensitiveText(label: String, secret: String) {
         val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         val clip = ClipData.newPlainText(label, secret)
@@ -807,10 +863,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             clipboardClearJob?.cancel()
             clipboardClearJob = viewModelScope.launch {
                 delay(clearSec * 1000L)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    runCatching { clipboard.clearPrimaryClip() }
-                } else {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                // Only clear if the clipboard still holds the secret we copied.
+                val currentText = runCatching {
+                    clipboard.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
+                }.getOrNull()
+                if (currentText == secret) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        runCatching { clipboard.clearPrimaryClip() }
+                    } else {
+                        clipboard.setPrimaryClip(ClipData.newPlainText("", ""))
+                    }
                 }
             }
             emitMessage("Copied. Auto-clearing clipboard in ${clearSec}s.")
@@ -822,7 +884,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun saveCredential(id: Long, name: String, url: String, username: String, password: String, notes: String) {
         viewModelScope.launch {
             val res = withContext(Dispatchers.IO) {
-                passwordRepo.saveCredential(id, name, url, username, password, notes)
+                if (id > 0L && password.isEmpty()) {
+                    passwordRepo.updateCredentialMetadata(id, name, url, username, notes)
+                } else {
+                    passwordRepo.saveCredential(id, name, url, username, password, notes)
+                }
             }
             emitMessage(
                 res.fold(
@@ -852,11 +918,28 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         viewModelScope.launch {
             val csvText = withContext(Dispatchers.IO) {
                 runCatching {
-                    app.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                    val maxBytes = 10 * 1024 * 1024 // 10 MB safety limit
+                    app.contentResolver.openInputStream(uri)?.use { stream ->
+                        val buffer = ByteArray(8192)
+                        val out = java.io.ByteArrayOutputStream()
+                        var total = 0
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                throw IllegalArgumentException("CSV file is too large (max 10 MB).")
+                            }
+                            out.write(buffer, 0, read)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                }.getOrElse { err ->
+                    emitMessage(err.message ?: "Could not read selected CSV file.")
+                    return@withContext null
+                }
             }
             if (csvText.isNullOrBlank()) {
-                emitMessage("Could not read selected CSV file.")
                 return@launch
             }
             val existing = withContext(Dispatchers.IO) {

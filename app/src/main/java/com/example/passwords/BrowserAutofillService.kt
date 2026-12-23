@@ -18,15 +18,26 @@ import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
 import com.example.BrowserApplication
 import com.example.browser.SearchHandler
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
  * Optional system AutofillService.
- * Strictly matches exact web origin and ALWAYS requires fresh biometric verification
- * via AutofillAuthActivity before releasing any credential.
+ * Strictly matches exact web origin (including scheme on API 28+) and ALWAYS requires
+ * fresh biometric verification via AutofillAuthActivity before releasing any credential.
  */
 @RequiresApi(Build.VERSION_CODES.O)
 class BrowserAutofillService : AutofillService() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
 
     override fun onFillRequest(
         request: FillRequest,
@@ -43,7 +54,8 @@ class BrowserAutofillService : AutofillService() {
             return
         }
 
-        val origin = SearchHandler.extractOrigin("https://${parsed.webDomain}") ?: run {
+        val scheme = parsed.webScheme?.lowercase()?.takeIf { it == "http" || it == "https" } ?: "https"
+        val origin = SearchHandler.extractOrigin("$scheme://${parsed.webDomain}") ?: run {
             callback.onSuccess(null)
             return
         }
@@ -53,36 +65,49 @@ class BrowserAutofillService : AutofillService() {
             return
         }
 
-        val matches = runBlocking {
-            app.passwordRepository.findMatchesForUrl(origin)
-        }
-        if (matches.isEmpty()) {
-            callback.onSuccess(null)
-            return
-        }
+        val job = serviceScope.launch {
+            val matches = runCatching {
+                app.passwordRepository.findMatchesForUrl(origin)
+            }.getOrDefault(emptyList())
 
-        val responseBuilder = FillResponse.Builder()
-        for (meta in matches.take(3)) {
-            val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
-                setTextViewText(android.R.id.text1, "${meta.username} • ${meta.name} (Biometric)")
+            if (cancellationSignal.isCanceled) return@launch
+            if (matches.isEmpty()) {
+                callback.onSuccess(null)
+                return@launch
             }
-            val authIntent = Intent(this, AutofillAuthActivity::class.java).apply {
-                putExtra(AutofillAuthActivity.EXTRA_CREDENTIAL_ID, meta.id)
-                putExtra(AutofillAuthActivity.EXTRA_EXPECTED_ORIGIN, origin)
-                parsed.usernameId?.let { putExtra(AutofillAuthActivity.EXTRA_USERNAME_ID, it) }
-                parsed.passwordId?.let { putExtra(AutofillAuthActivity.EXTRA_PASSWORD_ID, it) }
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-            val sender = PendingIntent.getActivity(this, meta.id.toInt(), authIntent, flags).intentSender
 
-            val datasetBuilder = Dataset.Builder(presentation)
-            datasetBuilder.setAuthentication(sender)
-            parsed.usernameId?.let { datasetBuilder.setValue(it, null, presentation) }
-            parsed.passwordId?.let { datasetBuilder.setValue(it, null, presentation) }
-            responseBuilder.addDataset(datasetBuilder.build())
+            val responseBuilder = FillResponse.Builder()
+            for (meta in matches.take(3)) {
+                val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
+                    setTextViewText(android.R.id.text1, "${meta.username} • ${meta.name} (Biometric)")
+                }
+                val authIntent = Intent(this@BrowserAutofillService, AutofillAuthActivity::class.java).apply {
+                    putExtra(AutofillAuthActivity.EXTRA_CREDENTIAL_ID, meta.id)
+                    putExtra(AutofillAuthActivity.EXTRA_EXPECTED_ORIGIN, origin)
+                    parsed.usernameId?.let { putExtra(AutofillAuthActivity.EXTRA_USERNAME_ID, it) }
+                    parsed.passwordId?.let { putExtra(AutofillAuthActivity.EXTRA_PASSWORD_ID, it) }
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                val sender = PendingIntent.getActivity(
+                    this@BrowserAutofillService,
+                    meta.id.toInt(),
+                    authIntent,
+                    flags
+                ).intentSender
+
+                val datasetBuilder = Dataset.Builder(presentation)
+                datasetBuilder.setAuthentication(sender)
+                parsed.usernameId?.let { datasetBuilder.setValue(it, null, presentation) }
+                parsed.passwordId?.let { datasetBuilder.setValue(it, null, presentation) }
+                responseBuilder.addDataset(datasetBuilder.build())
+            }
+
+            if (!cancellationSignal.isCanceled) {
+                callback.onSuccess(responseBuilder.build())
+            }
         }
 
-        callback.onSuccess(responseBuilder.build())
+        cancellationSignal.setOnCancelListener { job.cancel() }
     }
 
     override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
@@ -91,19 +116,24 @@ class BrowserAutofillService : AutofillService() {
     }
 
     private data class ParsedForm(
+        val webScheme: String?,
         val webDomain: String,
         val usernameId: AutofillId?,
         val passwordId: AutofillId?
     )
 
     private fun parseAssistStructure(structure: AssistStructure): ParsedForm? {
+        var scheme: String? = null
         var domain: String? = null
         var userId: AutofillId? = null
         var passId: AutofillId? = null
 
         fun traverse(node: AssistStructure.ViewNode) {
             if (!node.webDomain.isNullOrBlank() && domain == null) {
-                domain = node.webDomain
+                domain = node.webDomain?.trim()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    scheme = node.webScheme?.trim()
+                }
             }
             val hints = node.autofillHints.orEmpty()
             val className = node.className.orEmpty()
@@ -126,8 +156,8 @@ class BrowserAutofillService : AutofillService() {
         for (i in 0 until structure.windowNodeCount) {
             traverse(structure.getWindowNodeAt(i).rootViewNode)
         }
-        val foundDomain = domain ?: return null
+        val foundDomain = domain?.takeIf { it.isNotBlank() && !it.contains('/') } ?: return null
         if (passId == null) return null
-        return ParsedForm(foundDomain, userId, passId)
+        return ParsedForm(scheme, foundDomain, userId, passId)
     }
 }

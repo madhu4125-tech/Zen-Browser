@@ -13,8 +13,8 @@ A native Kotlin + Jetpack Compose privacy-first Android browser built around a *
 - **Privacy & Tracker Blocking:** Blocks third-party cookies while keeping first-party sessions working. Includes a curated local tracker domain list (`app/src/main/assets/tracker_domains.txt`) using strict label-boundary hostname matching, real per-tab blocked counts, WebView Safe Browsing, release remote-debugging lock, and strict SSL certificate rejection.
 - **Automatic On-Device Translation:** Uses Google ML Kit Language Identification & Translation directly on the device. Skips English pages automatically, downloads language models on demand, handles dynamic mutations, excludes scripts/code/inputs, and provides instant **View Original** restoration.
 - **Reading Mode:** Distraction-free serif reading view with adjustable text size, line spacing, warm sepia paper toggle, estimated read time, and integrated translation.
-- **Unified Download Manager & Video Downloader:** Uses Android `DownloadManager` with scoped storage `Downloads/` integration for files and direct videos. Includes passive detection of accessible direct videos (MP4, WebM, 3GP, M4V, MOV, unencrypted M3U8) plus a manual URL inspector. Never downloads automatically without confirmation and never bypasses DRM.
-- **Biometric Password Vault:** Android Keystore AES-256-GCM encryption in Room (`allowBackup="false"` and excluded from cloud/device backup). Fresh biometric verification is required on **every** reveal, copy, autofill, and export action. Includes a `SecureRandom` password generator, optional system `AutofillService`, encrypted PBKDF2 backup/restore, and an RFC-4180 **Chrome CSV importer** with duplicate preview and immediate memory buffer wiping.
+- **Unified Download Manager & Video Downloader:** Uses Android `DownloadManager` with scoped storage `Downloads/` integration for files and direct videos. Includes Share & Retry actions, passive detection of accessible direct videos (MP4, WebM, 3GP, M4V, MOV, unencrypted M3U8), and a manual URL inspector with ranged-GET fallback for CDNs blocking `HEAD`. Never downloads automatically without confirmation and never bypasses DRM.
+- **Biometric Password Vault:** Android Keystore AES-256-GCM encryption in Room (`allowBackup="false"` and excluded from cloud/device backup), `FLAG_SECURE` screenshot/recents protection while open, and fresh biometric verification on **every** reveal, copy, autofill, and export action. Includes a `SecureRandom` password generator, metadata-only editing, delete confirmation, active-tab "Save login" shortcut, optional system `AutofillService`, encrypted PBKDF2 backup/restore with strict parameter validation, and an RFC-4180 **Chrome CSV importer** with duplicate preview, 10 MB safety limit, and immediate memory buffer wiping.
 
 ---
 
@@ -27,17 +27,17 @@ This project distributes APKs **exclusively through GitHub Releases** (never Git
 Push your changes to GitHub, then push a semantic version tag:
 
 ```bash
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 GitHub Actions (`.github/workflows/android-release.yml`) automatically:
 1. Checks out the repository and configures JDK 21 + Android SDK.
 2. Provisions `debug.keystore` for CI tests (and fallback builds if signing secrets are not yet set).
 3. Runs unit tests (`./gradlew :app:testDebugUnitTest`).
-4. Builds a signed release APK (when signing secrets are set) or a clearly labeled debug APK fallback.
+4. Builds a minified, resource-shrunk, ARM-targeted signed release APK (when signing secrets are set) or a clearly labeled debug APK fallback.
 5. Publishes a GitHub Release for the tag with generated release notes, file size, and SHA-256 checksum.
-6. Attaches the APK directly under **Releases → v1.0.0 → Assets**.
+6. Attaches the APK directly under **Releases → v1.2.0 → Assets**.
 
 ### 2. Configure Release Signing Secrets
 

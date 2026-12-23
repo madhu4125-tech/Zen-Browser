@@ -49,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -74,6 +75,9 @@ fun PasswordVaultScreen(
     revealedId: Long?,
     revealedPassword: String?,
     csvPreviewItems: List<ParsedChromeCredential>,
+    initialPrefillName: String = "",
+    initialPrefillUrl: String = "",
+    onConsumePrefill: () -> Unit = {},
     onRequestBiometric: (title: String, subtitle: String, onSuccess: () -> Unit) -> Unit,
     onRevealPassword: (Long) -> Unit,
     onHidePassword: () -> Unit,
@@ -92,11 +96,24 @@ fun PasswordVaultScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var editingMeta by remember { mutableStateOf<PasswordMeta?>(null) }
+    var prefillName by remember { mutableStateOf("") }
+    var prefillUrl by remember { mutableStateOf("") }
     var showAddEditDialog by remember { mutableStateOf(false) }
+    var pendingDeleteMeta by remember { mutableStateOf<PasswordMeta?>(null) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
     var showBackupImportDialog by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf("") }
     var pendingImportPassphrase by remember { mutableStateOf("") }
+
+    LaunchedEffect(initialPrefillUrl, initialPrefillName) {
+        if (initialPrefillUrl.isNotBlank()) {
+            editingMeta = null
+            prefillName = initialPrefillName
+            prefillUrl = initialPrefillUrl
+            showAddEditDialog = true
+            onConsumePrefill()
+        }
+    }
 
     // Always clear any revealed password from memory when leaving the Vault screen.
     DisposableEffect(Unit) {
@@ -155,6 +172,8 @@ fun PasswordVaultScreen(
             IconButton(
                 onClick = {
                     editingMeta = null
+                    prefillName = ""
+                    prefillUrl = ""
                     showAddEditDialog = true
                 },
                 modifier = Modifier.testTag("vault_add_button")
@@ -297,9 +316,11 @@ fun PasswordVaultScreen(
                             },
                             onEdit = {
                                 editingMeta = meta
+                                prefillName = ""
+                                prefillUrl = ""
                                 showAddEditDialog = true
                             },
-                            onDelete = { onDeleteCredential(meta.id) }
+                            onDelete = { pendingDeleteMeta = meta }
                         )
                     }
                 }
@@ -307,13 +328,51 @@ fun PasswordVaultScreen(
         }
     }
 
+    pendingDeleteMeta?.let { toDelete ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteMeta = null },
+            title = { Text("Delete saved login?", style = MaterialTheme.typography.headlineMedium) },
+            text = {
+                Text(
+                    text = "Remove ${toDelete.name} (${toDelete.username}) from this device's encrypted vault? This cannot be undone.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteCredential(toDelete.id)
+                        pendingDeleteMeta = null
+                    },
+                    modifier = Modifier.testTag("confirm_delete_credential_button")
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteMeta = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showAddEditDialog) {
         AddEditCredentialDialog(
             initial = editingMeta,
-            onDismiss = { showAddEditDialog = false },
+            prefillName = prefillName,
+            prefillUrl = prefillUrl,
+            onDismiss = {
+                showAddEditDialog = false
+                prefillName = ""
+                prefillUrl = ""
+            },
             onSave = { name, url, username, password, notes ->
                 onSaveCredential(editingMeta?.id ?: 0L, name, url, username, password, notes)
                 showAddEditDialog = false
+                prefillName = ""
+                prefillUrl = ""
             }
         )
     }
@@ -439,11 +498,13 @@ private fun CredentialCard(
 @Composable
 private fun AddEditCredentialDialog(
     initial: PasswordMeta?,
+    prefillName: String = "",
+    prefillUrl: String = "",
     onDismiss: () -> Unit,
     onSave: (name: String, url: String, username: String, password: String, notes: String) -> Unit
 ) {
-    var name by remember { mutableStateOf(initial?.name.orEmpty()) }
-    var url by remember { mutableStateOf(initial?.url.orEmpty()) }
+    var name by remember { mutableStateOf(initial?.name ?: prefillName) }
+    var url by remember { mutableStateOf(initial?.url ?: prefillUrl) }
     var username by remember { mutableStateOf(initial?.username.orEmpty()) }
     var password by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf(initial?.notes.orEmpty()) }
@@ -486,7 +547,10 @@ private fun AddEditCredentialDialog(
                 OutlinedTextField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(if (initial == null) "Password" else "New password") },
+                    label = { Text(if (initial == null) "Password" else "New password (optional)") },
+                    supportingText = if (initial != null) {
+                        { Text("Leave blank to keep the existing encrypted password.") }
+                    } else null,
                     singleLine = true,
                     visualTransformation = if (showPass) VisualTransformation.None else PasswordVisualTransformation(),
                     trailingIcon = {
@@ -539,9 +603,9 @@ private fun AddEditCredentialDialog(
         confirmButton = {
             Button(
                 onClick = { onSave(name, url, username, password, notes) },
-                enabled = url.isNotBlank() && username.isNotBlank() && password.isNotEmpty()
+                enabled = url.isNotBlank() && username.isNotBlank() && (initial != null || password.isNotEmpty())
             ) {
-                Text("Encrypt & Save")
+                Text(if (initial == null) "Encrypt & Save" else "Save changes")
             }
         },
         dismissButton = {

@@ -71,7 +71,7 @@ class TranslationManager {
     }
 
     fun displayLanguageName(code: String): String {
-        return Locale(code).getDisplayLanguage(Locale.ENGLISH)
+        return Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH)
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ENGLISH) else it.toString() }
             .ifBlank { code.uppercase(Locale.ROOT) }
     }

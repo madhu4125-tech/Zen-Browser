@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.service.autofill.Dataset
+import android.view.WindowManager
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
@@ -13,8 +14,10 @@ import androidx.annotation.RequiresApi
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import com.example.BrowserApplication
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Minimal biometric gate Activity launched by BrowserAutofillService.
@@ -32,13 +35,22 @@ class AutofillAuthActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
 
         val credId = intent.getLongExtra(EXTRA_CREDENTIAL_ID, -1L)
         val expectedOrigin = intent.getStringExtra(EXTRA_EXPECTED_ORIGIN).orEmpty()
-        @Suppress("DEPRECATION")
-        val usernameId = intent.getParcelableExtra<AutofillId>(EXTRA_USERNAME_ID)
-        @Suppress("DEPRECATION")
-        val passwordId = intent.getParcelableExtra<AutofillId>(EXTRA_PASSWORD_ID)
+        val usernameId: AutofillId? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(EXTRA_USERNAME_ID, AutofillId::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(EXTRA_USERNAME_ID)
+        }
+        val passwordId: AutofillId? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(EXTRA_PASSWORD_ID, AutofillId::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(EXTRA_PASSWORD_ID)
+        }
 
         if (credId <= 0L || expectedOrigin.isBlank() || passwordId == null) {
             setResult(Activity.RESULT_CANCELED)
@@ -61,10 +73,17 @@ class AutofillAuthActivity : FragmentActivity() {
                 allowDeviceCredentialFallback = prefs.allowDeviceCredentialFallback,
                 onSuccess = {
                     lifecycleScope.launch {
-                        val all = app.passwordRepository.getAllSnapshot()
-                        val entity = all.firstOrNull { it.id == credId && it.origin == expectedOrigin }
-                        val plain = if (entity != null) app.passwordRepository.decryptPasswordById(credId) else null
-                        if (entity == null || plain == null) {
+                        val (entity, plain) = withContext(Dispatchers.IO) {
+                            val found = app.passwordRepository.findById(credId)
+                                ?.takeIf { it.origin == expectedOrigin }
+                            val decrypted = if (found != null) {
+                                app.passwordRepository.decryptPasswordById(credId)
+                            } else {
+                                null
+                            }
+                            found to decrypted
+                        }
+                        if (entity == null || plain.isNullOrEmpty()) {
                             setResult(Activity.RESULT_CANCELED)
                             finish()
                             return@launch

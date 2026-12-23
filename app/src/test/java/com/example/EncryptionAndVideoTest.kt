@@ -54,4 +54,43 @@ class EncryptionAndVideoTest {
         assertNull(VideoDetector.detect("https://cdn.example.org/drm/license.mp4"))
         assertNull(VideoDetector.detect("javascript:void(0)"))
     }
+
+    @Test
+    fun backupKeyDerivationRejectsUnsafeIterationCounts() {
+        val salt = ByteArray(16) { it.toByte() }
+        val rejectedLow = runCatching {
+            EncryptionManager.deriveKeyFromPassphrase("testpassphrase".toCharArray(), salt, iterations = 10)
+        }
+        val rejectedHigh = runCatching {
+            EncryptionManager.deriveKeyFromPassphrase("testpassphrase".toCharArray(), salt, iterations = 5_000_000)
+        }
+        assertTrue(rejectedLow.isFailure)
+        assertTrue(rejectedHigh.isFailure)
+    }
+
+    @Test
+    fun sanitizeFilenameStripsPathTraversalAndIllegalCharacters() {
+        val cleaned = com.example.downloads.FileDownloadManager.sanitizeFilename(
+            "../../secret:file*name?.pdf",
+            com.example.data.DownloadKind.FILE
+        )
+        assertTrue(!cleaned.contains(".."))
+        assertTrue(!cleaned.contains('/'))
+        assertTrue(!cleaned.contains(':'))
+        assertTrue(!cleaned.contains('*'))
+        assertTrue(!cleaned.contains('?'))
+        assertTrue(cleaned.endsWith(".pdf"))
+    }
+
+    @Test
+    fun passwordGeneratorClampsLengthAndOmitsSymbolsWhenDisabled() {
+        val generated = EncryptionManager.generateStrongPassword(
+            length = 4,
+            includeUppercase = true,
+            includeDigits = true,
+            includeSymbols = false
+        )
+        assertEquals(8, generated.length)
+        assertTrue(generated.all { it.isLetterOrDigit() })
+    }
 }

@@ -61,9 +61,6 @@ object PageTranslator {
             while ((n = walker.nextNode()) && count < MAX) {
               var id = window.__zenTransNodes.length;
               var orig = n.nodeValue;
-              if (n.parentElement && !n.parentElement.hasAttribute('data-zen-orig')) {
-                n.parentElement.setAttribute('data-zen-orig', orig);
-              }
               window.__zenTransNodes.push({ node: n, orig: orig });
               texts.push({ id: id, text: orig.trim() });
               count++;
@@ -88,6 +85,7 @@ object PageTranslator {
         }
         return """
             (function() {
+              window.__zenApplyingTrans = true;
               try {
                 var items = $array;
                 var store = window.__zenTransNodes || [];
@@ -99,13 +97,16 @@ object PageTranslator {
                     rec.node.parentElement.setAttribute('data-zen-translated', '1');
                   }
                 }
-              } catch (e) {}
+              } catch (e) {} finally {
+                window.__zenApplyingTrans = false;
+              }
             })();
         """.trimIndent()
     }
 
     val RESTORE_ORIGINAL_JS: String = """
         (function() {
+          window.__zenApplyingTrans = true;
           try {
             var store = window.__zenTransNodes || [];
             for (var i = 0; i < store.length; i++) {
@@ -117,7 +118,10 @@ object PageTranslator {
                 }
               }
             }
-          } catch (e) {}
+            window.__zenTransNodes = [];
+          } catch (e) {} finally {
+            window.__zenApplyingTrans = false;
+          }
         })();
     """.trimIndent()
 
@@ -128,6 +132,7 @@ object PageTranslator {
             window.__zenObserverInstalled = true;
             var timer = null;
             var observer = new MutationObserver(function(mutations) {
+              if (window.__zenApplyingTrans) return;
               var hasAdded = false;
               for (var i = 0; i < mutations.length; i++) {
                 if (mutations[i].addedNodes && mutations[i].addedNodes.length > 0) {
@@ -138,7 +143,7 @@ object PageTranslator {
               if (!hasAdded) return;
               clearTimeout(timer);
               timer = setTimeout(function() {
-                if (window.__zenAutoReextract) {
+                if (window.__zenAutoReextract && !window.__zenApplyingTrans) {
                   $EXTRACT_TEXT_NODES_JS
                 }
               }, 1200);

@@ -224,7 +224,7 @@ jobs:
           - No browser prevents first-party website tracking, browser fingerprinting, server logs, or search-engine logging.
 
           ### Installation
-          Download the attached \`.apk\` file from **Assets** below and install it directly on your Android device (Motorola Edge 60 Fusion or compatible modern Android phone).
+          Download the APK from **Assets** below. Uninstall the currently installed browser first, then install this APK. Uninstalling removes local bookmarks, history, settings, and saved passwords.
           EOF
 
       - name: Publish GitHub Release with APK asset

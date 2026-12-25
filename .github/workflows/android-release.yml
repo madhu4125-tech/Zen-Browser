@@ -165,7 +165,8 @@ jobs:
           mkdir -p "${OUT_DIR}"
 
           TMP_KEYSTORE="${RUNNER_TEMP}/upload-keystore.jks"
-          trap 'rm -f "${TMP_KEYSTORE}"' EXIT
+          TMP_CHECK_JAVA="${RUNNER_TEMP}/CheckKey.java"
+          trap 'rm -f "${TMP_KEYSTORE}" "${TMP_CHECK_JAVA}"' EXIT
 
           if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
             echo "Configuring permanent release signing keystore..."
@@ -175,6 +176,50 @@ jobs:
               exit 1
             fi
             export KEYSTORE_PATH="${TMP_KEYSTORE}"
+
+            sed 's/^  //' > "${TMP_CHECK_JAVA}" <<'JAVA'
+            import java.io.File;
+            import java.security.KeyStore;
+
+            public class CheckKey {
+                public static void main(String[] args) throws Exception {
+                    String path = System.getenv("KEYSTORE_PATH");
+                    String storePass = System.getenv("STORE_PASSWORD");
+                    String keyPass = System.getenv("KEY_PASSWORD");
+                    KeyStore ks = KeyStore.getInstance(new File(path), storePass.toCharArray());
+                    if (!ks.containsAlias("upload")) {
+                        System.exit(2);
+                    }
+                    try {
+                        if (ks.getKey("upload", keyPass.toCharArray()) != null) {
+                            System.exit(0);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    if ("PKCS12".equalsIgnoreCase(ks.getType())) {
+                        try {
+                            if (ks.getKey("upload", storePass.toCharArray()) != null) {
+                                System.exit(10);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
+                    System.exit(3);
+                }
+            }
+          JAVA
+            set +e
+            java "${TMP_CHECK_JAVA}"
+            KEY_CHECK_RC=$?
+            set -e
+            if [ "${KEY_CHECK_RC}" -eq 10 ]; then
+              echo "::warning::KEY_PASSWORD did not unlock PKCS12 key 'upload', but STORE_PASSWORD did. Using STORE_PASSWORD for signing — please update KEY_PASSWORD in GitHub Secrets to match STORE_PASSWORD."
+              export KEY_PASSWORD="${STORE_PASSWORD}"
+            elif [ "${KEY_CHECK_RC}" -ne 0 ]; then
+              echo "::error::Failed to decrypt key 'upload' with KEY_PASSWORD or STORE_PASSWORD (code ${KEY_CHECK_RC}). Check your GitHub Secrets."
+              exit 1
+            fi
+
             SIGNING_MODE="Signed release build (permanent key — supports in-place updates; R8 minified, resource-shrunk, ARM-targeted)"
             INSTALL_NOTE="Install directly over the previous release signed with the same key to keep all data. (If upgrading from an older debug-signed build, export an encrypted vault backup, uninstall once, then install this APK.)"
           else

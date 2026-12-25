@@ -36,6 +36,7 @@ import com.example.passwords.BiometricAuthManager
 import com.example.ui.AboutScreen
 import com.example.ui.BookmarksScreen
 import com.example.ui.BrowserScreen
+import com.example.ui.CrashLogsScreen
 import com.example.ui.DownloadsScreen
 import com.example.ui.FloatingBottomNavBar
 import com.example.ui.HistoryScreen
@@ -85,6 +86,7 @@ class MainActivity : FragmentActivity() {
             val videoInspectState by viewModel.videoInspectState.collectAsStateWithLifecycle()
             val isInspectingVideo by viewModel.isInspectingVideo.collectAsStateWithLifecycle()
             val pendingVaultPrefill by viewModel.pendingVaultPrefill.collectAsStateWithLifecycle()
+            val crashLogs by viewModel.crashLogs.collectAsStateWithLifecycle()
 
             // Block screenshots, screen recording, and recents previews while Password Vault is open.
             DisposableEffect(secondary) {
@@ -272,8 +274,19 @@ class MainActivity : FragmentActivity() {
                                     }
                                 )
 
+                                SecondaryScreen.CRASH_LOGS -> CrashLogsScreen(
+                                    logs = crashLogs,
+                                    onCopyLog = viewModel::copyCrashLog,
+                                    onShareLog = viewModel::shareCrashLog,
+                                    onDeleteLog = viewModel::deleteCrashLog,
+                                    onClearAll = viewModel::clearAllCrashLogs,
+                                    onBack = { viewModel.navigateBack() }
+                                )
+
                                 SecondaryScreen.ABOUT -> AboutScreen(
                                     wordmark = preferences.wordmark,
+                                    crashLogCount = crashLogs.size,
+                                    onOpenCrashLogs = { viewModel.openSecondary(SecondaryScreen.CRASH_LOGS) },
                                     onBack = { viewModel.navigateBack() }
                                 )
 
@@ -340,6 +353,7 @@ class MainActivity : FragmentActivity() {
                                         historyCount = history.size,
                                         vaultCount = passwordMetas.size,
                                         trackerRuleCount = viewModel.trackerBlocker.ruleCount,
+                                        crashLogCount = crashLogs.size,
                                         onOpen = viewModel::openSecondary
                                     )
                                 }

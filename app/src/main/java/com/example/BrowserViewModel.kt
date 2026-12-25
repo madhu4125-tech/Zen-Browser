@@ -23,6 +23,8 @@ import com.example.data.DownloadKind
 import com.example.data.HistoryEntity
 import com.example.data.SearchHistoryEntity
 import com.example.data.ThemeMode
+import com.example.diagnostics.CrashLogEntry
+import com.example.diagnostics.CrashLogManager
 import com.example.downloads.DetectedVideo
 import com.example.downloads.VideoInspectResult
 import com.example.passwords.ChromeCsvImporter
@@ -67,6 +69,7 @@ enum class SecondaryScreen {
     PRIVACY,
     SETTINGS,
     VIDEO_DOWNLOADER,
+    CRASH_LOGS,
     ABOUT
 }
 
@@ -209,6 +212,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     private val _pendingVaultPrefill = MutableStateFlow<Pair<String, String>?>(null)
     val pendingVaultPrefill: StateFlow<Pair<String, String>?> = _pendingVaultPrefill.asStateFlow()
 
+    private val _crashLogs = MutableStateFlow<List<CrashLogEntry>>(emptyList())
+    val crashLogs: StateFlow<List<CrashLogEntry>> = _crashLogs.asStateFlow()
+
     private val _events = MutableSharedFlow<VaultEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<VaultEvent> = _events.asSharedFlow()
 
@@ -228,6 +234,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
             refreshDownloadedModels()
+            refreshCrashLogs()
         }
         startDownloadPolling()
     }
@@ -263,6 +270,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _secondaryScreen.value = screen
         if (screen == SecondaryScreen.READING_MODE) {
             extractArticleForActiveTab()
+        } else if (screen == SecondaryScreen.CRASH_LOGS) {
+            refreshCrashLogs()
         }
     }
 
@@ -310,7 +319,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // Omnibox & Browsing
     fun submitInput(rawInput: String, openInNewTab: Boolean = false) {
-        val url = SearchHandler.resolveInputToUrl(rawInput)
+        val trimmed = rawInput.trim()
+        if (SearchHandler.isExternalScheme(trimmed)) {
+            onExternalUrl(Uri.parse(trimmed))
+            return
+        }
+        val url = SearchHandler.resolveInputToUrl(trimmed)
         if (url == null) {
             emitMessage("Blocked unsupported or invalid address.")
             return
@@ -472,8 +486,56 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun onExternalUrl(uri: Uri) {
-        val opened = BrowserWebViewPool.openExternalIntent(app, uri)
-        if (!opened) emitMessage("No app found to handle this link.")
+        val result = BrowserWebViewPool.openExternalIntent(
+            context = app,
+            uri = uri,
+            onFallbackUrl = { fallbackUrl -> submitInput(fallbackUrl) }
+        )
+        when (result) {
+            BrowserWebViewPool.Companion.ExternalOpenResult.OPENED,
+            BrowserWebViewPool.Companion.ExternalOpenResult.FALLBACK_LOADED -> Unit
+            BrowserWebViewPool.Companion.ExternalOpenResult.BLOCKED ->
+                emitMessage("Blocked unsafe external link.")
+            BrowserWebViewPool.Companion.ExternalOpenResult.NO_APP_FOUND -> {
+                val target = SearchHandler.externalSchemeLabel(uri.toString())
+                emitMessage("No $target found to open this link.")
+            }
+        }
+    }
+
+    // Local Crash Logs
+    fun refreshCrashLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _crashLogs.value = CrashLogManager.listLogs(app)
+        }
+    }
+
+    fun copyCrashLog(entry: CrashLogEntry) {
+        val clipboard = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Zen Browser crash log", entry.fullReport))
+        emitMessage("Crash log copied to clipboard.")
+    }
+
+    fun shareCrashLog(entry: CrashLogEntry) {
+        if (!CrashLogManager.shareLog(app, entry)) {
+            emitMessage("No app available to share crash log.")
+        }
+    }
+
+    fun deleteCrashLog(entry: CrashLogEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            CrashLogManager.deleteLog(app, entry.id)
+            _crashLogs.value = CrashLogManager.listLogs(app)
+            emitMessage("Crash log deleted.")
+        }
+    }
+
+    fun clearAllCrashLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            CrashLogManager.clearAll(app)
+            _crashLogs.value = emptyList()
+            emitMessage("All crash logs cleared.")
+        }
     }
 
     // Translation

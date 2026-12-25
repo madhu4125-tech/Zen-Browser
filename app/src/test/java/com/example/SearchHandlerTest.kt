@@ -56,4 +56,77 @@ class SearchHandlerTest {
             )
         )
     }
+
+    @Test
+    fun recognizesMagnetIntentAndOtherExternalAppSchemes() {
+        val magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample"
+        assertTrue(SearchHandler.isExternalScheme(magnet))
+        assertEquals("torrent app", SearchHandler.externalSchemeLabel(magnet))
+
+        assertTrue(SearchHandler.isExternalScheme("intent://scan/#Intent;scheme=zxing;package=com.example;end"))
+        assertTrue(SearchHandler.isExternalScheme("mailto:hello@example.com"))
+        assertEquals("email app", SearchHandler.externalSchemeLabel("mailto:hello@example.com"))
+        assertTrue(SearchHandler.isExternalScheme("tel:+15551234567"))
+        assertEquals("phone app", SearchHandler.externalSchemeLabel("tel:+15551234567"))
+        assertTrue(SearchHandler.isExternalScheme("sms:+15551234567"))
+        assertTrue(SearchHandler.isExternalScheme("smsto:+15551234567"))
+        assertEquals("messaging app", SearchHandler.externalSchemeLabel("smsto:+15551234567"))
+        assertTrue(SearchHandler.isExternalScheme("geo:37.7749,-122.4194"))
+        assertTrue(SearchHandler.isExternalScheme("market://details?id=org.videolan.vlc"))
+        assertTrue(SearchHandler.isExternalScheme("whatsapp://send?text=hi"))
+        assertTrue(SearchHandler.isExternalScheme("tg://resolve?domain=example"))
+        assertTrue(SearchHandler.isExternalScheme("upi://pay?pa=test@bank"))
+    }
+
+    @Test
+    fun rejectsUnsafeWebAndEmptySchemesAsExternal() {
+        assertFalse(SearchHandler.isExternalScheme("https://example.com"))
+        assertFalse(SearchHandler.isExternalScheme("http://example.com"))
+        assertFalse(SearchHandler.isExternalScheme("javascript:alert(1)"))
+        assertFalse(SearchHandler.isExternalScheme("data:text/html,hi"))
+        assertFalse(SearchHandler.isExternalScheme("file:///etc/passwd"))
+        assertFalse(SearchHandler.isExternalScheme("content://com.example/data"))
+        assertFalse(SearchHandler.isExternalScheme("vbscript:msgbox(1)"))
+        assertFalse(SearchHandler.isExternalScheme("blob:https://example.com/123"))
+        assertFalse(SearchHandler.isExternalScheme("magnet:"))
+        assertFalse(SearchHandler.isExternalScheme("tel:"))
+        assertFalse(SearchHandler.isExternalScheme("plain search query"))
+    }
+
+    @Test
+    fun crashLogManagerWritesReportAndPrunesOldFiles() {
+        val tempDir = java.nio.file.Files.createTempDirectory("zen_crash_test").toFile()
+        try {
+            val saved = com.example.diagnostics.CrashLogManager.writeCrashToDir(
+                dir = tempDir,
+                threadName = "main",
+                throwable = IllegalStateException("boom"),
+                appVersion = "1.2.1 (1002001)",
+                deviceInfo = "Motorola Edge 60 Fusion",
+                androidInfo = "Android 15 (API 35)",
+                timestampMs = 1_700_000_000_000L
+            )
+            assertTrue(saved != null && saved.exists())
+            val content = saved!!.readText()
+            assertTrue(content.contains("IllegalStateException: boom"))
+            assertTrue(content.contains("Thread: main"))
+            assertTrue(content.contains("Zen Browser Crash Report"))
+
+            repeat(24) { i ->
+                com.example.diagnostics.CrashLogManager.writeCrashToDir(
+                    dir = tempDir,
+                    threadName = "worker-$i",
+                    throwable = RuntimeException("err-$i"),
+                    appVersion = "1.2.1",
+                    deviceInfo = "Test",
+                    androidInfo = "API 35",
+                    timestampMs = 1_700_000_000_000L + (i + 1) * 1000L
+                )
+            }
+            val remaining = tempDir.listFiles { f -> f.name.endsWith(".log") }?.size ?: 0
+            assertEquals(20, remaining)
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

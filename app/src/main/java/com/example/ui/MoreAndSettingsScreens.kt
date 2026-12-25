@@ -24,6 +24,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
@@ -72,6 +73,7 @@ fun MoreScreen(
     historyCount: Int,
     vaultCount: Int,
     trackerRuleCount: Int,
+    crashLogCount: Int = 0,
     onOpen: (SecondaryScreen) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -140,6 +142,14 @@ fun MoreScreen(
                         subtitle = "Appearance, translation, vault & browsing",
                         tag = "more_settings",
                         onClick = { onOpen(SecondaryScreen.SETTINGS) }
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                    MoreRow(
+                        icon = Icons.Outlined.BugReport,
+                        title = "Crash logs",
+                        subtitle = if (crashLogCount == 0) "No crashes recorded · Local only" else "$crashLogCount saved · Local only",
+                        tag = "more_crash_logs",
+                        onClick = { onOpen(SecondaryScreen.CRASH_LOGS) }
                     )
                     HorizontalDivider(modifier = Modifier.padding(start = 56.dp), color = MaterialTheme.colorScheme.outlineVariant)
                     MoreRow(
@@ -640,6 +650,8 @@ fun SettingsScreen(
 @Composable
 fun AboutScreen(
     wordmark: String,
+    crashLogCount: Int = 0,
+    onOpenCrashLogs: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -657,6 +669,17 @@ fun AboutScreen(
                         Text("Storage: Local Room & DataStore only", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Distribution: GitHub Releases APK", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                }
+            }
+            item {
+                EditorialCard {
+                    MoreRow(
+                        icon = Icons.Outlined.BugReport,
+                        title = "Crash logs",
+                        subtitle = if (crashLogCount == 0) "No crashes recorded · Local only" else "$crashLogCount saved crash report(s)",
+                        tag = "about_crash_logs",
+                        onClick = onOpenCrashLogs
+                    )
                 }
             }
             item {

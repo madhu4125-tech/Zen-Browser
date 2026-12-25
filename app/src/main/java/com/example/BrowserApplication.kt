@@ -4,6 +4,7 @@ import android.app.Application
 import com.example.data.BrowserDatabase
 import com.example.data.BrowserRepository
 import com.example.data.PreferencesRepository
+import com.example.diagnostics.CrashLogManager
 import com.example.downloads.FileDownloadManager
 import com.example.downloads.VideoDownloadManager
 import com.example.passwords.EncryptionManager
@@ -34,6 +35,7 @@ class BrowserApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        CrashLogManager.install(this)
         database = BrowserDatabase.getInstance(this)
         preferencesRepository = PreferencesRepository(this)
         browserRepository = BrowserRepository(

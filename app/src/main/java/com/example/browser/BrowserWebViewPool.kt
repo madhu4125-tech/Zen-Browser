@@ -1,6 +1,7 @@
 package com.example.browser
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -138,11 +139,18 @@ class BrowserWebViewPool(
                         }
                         return false // Allow WebView to navigate normally
                     }
-                    if (SearchHandler.isExternalScheme(urlStr)) {
-                        onExternalUrl(uri)
+                    if (SearchHandler.isBlockedScheme(urlStr)) {
+                        // Strictly block unsafe schemes like javascript:, file:, content:, data:, vbscript:
                         return true
                     }
-                    // Block unsafe schemes like javascript:, file:, content:, data:
+                    if (SearchHandler.isExternalScheme(urlStr)) {
+                        // Allow external app handoff on main-frame navigation or explicit user tap.
+                        // Blocks silent background ad/tracker iframe redirects.
+                        if (request.isForMainFrame || request.hasGesture()) {
+                            onExternalUrl(uri)
+                        }
+                        return true
+                    }
                     return true
                 }
 
@@ -348,15 +356,120 @@ class BrowserWebViewPool(
             webView.evaluateJavascript(js, null)
         }
 
-        fun openExternalIntent(context: Context, uri: Uri): Boolean {
-            return try {
-                val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")
+        private const val GRANT_URI_FLAGS =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+
+        enum class ExternalOpenResult {
+            OPENED,
+            FALLBACK_LOADED,
+            NO_APP_FOUND,
+            BLOCKED
+        }
+
+        fun openExternalIntent(
+            context: Context,
+            uri: Uri,
+            onFallbackUrl: (String) -> Unit = {}
+        ): ExternalOpenResult {
+            val urlStr = uri.toString().trim()
+            if (urlStr.isEmpty() || SearchHandler.isBlockedScheme(urlStr)) {
+                return ExternalOpenResult.BLOCKED
+            }
+            val scheme = SearchHandler.extractScheme(urlStr) ?: return ExternalOpenResult.BLOCKED
+
+            if (scheme == "intent") {
+                return handleIntentScheme(context, urlStr, onFallbackUrl)
+            }
+
+            if (!SearchHandler.isExternalScheme(urlStr)) {
+                return ExternalOpenResult.BLOCKED
+            }
+
+            val browsableIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                addCategory(Intent.CATEGORY_BROWSABLE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(browsableIntent)
+                return ExternalOpenResult.OPENED
+            } catch (_: ActivityNotFoundException) {
+                // Some torrent apps only declare ACTION_VIEW + DEFAULT without CATEGORY_BROWSABLE.
+                if (scheme == "magnet") {
+                    val directMagnetIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    return try {
+                        context.startActivity(directMagnetIntent)
+                        ExternalOpenResult.OPENED
+                    } catch (_: Exception) {
+                        ExternalOpenResult.NO_APP_FOUND
+                    }
                 }
-                context.startActivity(intent)
-                true
+                return ExternalOpenResult.NO_APP_FOUND
+            } catch (_: SecurityException) {
+                return ExternalOpenResult.BLOCKED
             } catch (_: Exception) {
-                false
+                return ExternalOpenResult.NO_APP_FOUND
+            }
+        }
+
+        private fun handleIntentScheme(
+            context: Context,
+            urlStr: String,
+            onFallbackUrl: (String) -> Unit
+        ): ExternalOpenResult {
+            val parsed = runCatching {
+                Intent.parseUri(urlStr, Intent.URI_INTENT_SCHEME)
+            }.getOrNull() ?: return ExternalOpenResult.BLOCKED
+
+            // Security hardening: never let external pages target internal components,
+            // redirect via selector, or grant URI permissions.
+            parsed.dataString?.let { data ->
+                if (SearchHandler.isBlockedScheme(data)) {
+                    return ExternalOpenResult.BLOCKED
+                }
+            }
+            parsed.component = null
+            parsed.selector = null
+            parsed.flags = parsed.flags and GRANT_URI_FLAGS.inv()
+            parsed.addCategory(Intent.CATEGORY_BROWSABLE)
+            parsed.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+            try {
+                context.startActivity(parsed)
+                return ExternalOpenResult.OPENED
+            } catch (_: ActivityNotFoundException) {
+                val fallback = parsed.getStringExtra("browser_fallback_url")
+                val safeFallback = SearchHandler.sanitizeNavigationUrl(fallback)
+                if (safeFallback != null) {
+                    onFallbackUrl(safeFallback)
+                    return ExternalOpenResult.FALLBACK_LOADED
+                }
+                val pkg = parsed.`package`?.takeIf { PACKAGE_NAME_REGEX.matches(it) }
+                if (pkg != null) {
+                    val marketIntent = Intent(
+                        Intent.ACTION_VIEW,
+                        Uri.parse("market://details?id=$pkg")
+                    ).apply {
+                        addCategory(Intent.CATEGORY_BROWSABLE)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    return try {
+                        context.startActivity(marketIntent)
+                        ExternalOpenResult.OPENED
+                    } catch (_: Exception) {
+                        ExternalOpenResult.NO_APP_FOUND
+                    }
+                }
+                return ExternalOpenResult.NO_APP_FOUND
+            } catch (_: SecurityException) {
+                return ExternalOpenResult.BLOCKED
+            } catch (_: Exception) {
+                return ExternalOpenResult.NO_APP_FOUND
             }
         }
 

@@ -399,42 +399,82 @@ class BrowserWebViewPool(
     companion object {
         /**
          * Safely fills login inputs ONLY after fresh biometric confirmation AND strict exact-origin
-         * verification in both Kotlin and the injected script.
+         * verification of the active WebView URL in both Kotlin and the injected script.
+         * Supports two-step (username-first) login forms and reports `"both"`, `"password"`,
+         * `"username"`, or `"none"` to [onResult].
          */
         fun fillCredentialsSafely(
             webView: WebView,
             expectedOrigin: String,
             username: String,
-            password: String
+            password: String,
+            onResult: (String) -> Unit = {}
         ) {
-            val currentOrigin = SearchHandler.extractOrigin(webView.url) ?: return
-            if (currentOrigin != expectedOrigin) return
+            val currentOrigin = SearchHandler.extractOrigin(webView.url) ?: run {
+                onResult("none")
+                return
+            }
+            if (currentOrigin != expectedOrigin) {
+                onResult("none")
+                return
+            }
 
             val expectedOriginJson = JSONObject.quote(expectedOrigin)
             val userJson = JSONObject.quote(username)
             val passJson = JSONObject.quote(password)
             val js = """
                 (function() {
-                  if (location.origin !== $expectedOriginJson) return false;
+                  if (location.origin !== $expectedOriginJson) return "none";
                   var u = $userJson;
                   var p = $passJson;
-                  var passField = document.querySelector('input[type="password"]');
-                  if (!passField) return false;
-                  var form = passField.closest('form') || document;
-                  var userField = form.querySelector('input[type="email"], input[name*="user" i], input[name*="email" i], input[autocomplete="username"], input[type="text"]');
+                  function isVisible(el) {
+                    if (!el || el.disabled || el.readOnly) return false;
+                    var r = el.getBoundingClientRect();
+                    return r.width > 0 && r.height > 0;
+                  }
                   function setVal(el, val) {
-                    if (!el) return;
-                    var setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-                    setter.call(el, val);
+                    if (!el) return false;
+                    var proto = window.HTMLInputElement.prototype;
+                    var desc = Object.getOwnPropertyDescriptor(proto, 'value');
+                    if (desc && desc.set) {
+                      desc.set.call(el, val);
+                    } else {
+                      el.value = val;
+                    }
                     el.dispatchEvent(new Event('input', { bubbles: true }));
                     el.dispatchEvent(new Event('change', { bubbles: true }));
+                    return true;
                   }
-                  setVal(userField, u);
-                  setVal(passField, p);
-                  return true;
+                  var passFields = Array.prototype.slice.call(document.querySelectorAll('input[type="password"]'));
+                  var passField = passFields.find(isVisible) || passFields[0] || null;
+                  if (passField) {
+                    var form = passField.closest('form') || document;
+                    var userCandidates = Array.prototype.slice.call(
+                      form.querySelectorAll('input[type="email"], input[autocomplete*="username" i], input[autocomplete*="email" i], input[name*="user" i], input[name*="email" i], input[name*="login" i], input[id*="email" i], input[id*="user" i], input[type="text"]')
+                    );
+                    var userField = userCandidates.find(isVisible) || userCandidates[0] || null;
+                    var filledUser = setVal(userField, u);
+                    var filledPass = setVal(passField, p);
+                    if (filledUser && filledPass) return "both";
+                    if (filledPass) return "password";
+                    return "none";
+                  }
+                  var step1Candidates = Array.prototype.slice.call(
+                    document.querySelectorAll('input[type="email"], input[autocomplete*="username" i], input[autocomplete*="email" i], input[name*="email" i], input[name*="user" i], input[name*="login" i], input[id*="email" i], input[id*="user" i]')
+                  );
+                  var step1User = step1Candidates.find(isVisible) || step1Candidates[0] || null;
+                  if (step1User && setVal(step1User, u)) {
+                    return "username";
+                  }
+                  return "none";
                 })();
             """.trimIndent()
-            webView.evaluateJavascript(js, null)
+            webView.evaluateJavascript(js) { raw ->
+                val result = runCatching {
+                    JSONTokener(raw).nextValue() as? String
+                }.getOrNull() ?: "none"
+                onResult(result)
+            }
         }
 
         private val PACKAGE_NAME_REGEX = Regex("^[a-zA-Z0-9._]+$")

@@ -41,6 +41,7 @@ import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GppBad
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
@@ -108,8 +109,21 @@ fun BrowserScreen(
     var showOverflowMenu by remember { mutableStateOf(false) }
     var showAutofillDialog by remember { mutableStateOf(false) }
     var autofillMatches by remember { mutableStateOf<List<PasswordMeta>>(emptyList()) }
+    var pageAutofillMatches by remember(tab.id) { mutableStateOf<List<PasswordMeta>>(emptyList()) }
+    var dismissedAutofillDomain by remember(tab.id) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val searchEngineName = SearchEngine.fromName(preferences.searchEngine).displayName
+
+    androidx.compose.runtime.LaunchedEffect(tab.id, tab.url, tab.isLoading, tab.isSslError, tab.isIncognito) {
+        if (tab.isBlank || tab.isIncognito || tab.isSslError || tab.isLoading) {
+            if (tab.isBlank || tab.isSslError) {
+                pageAutofillMatches = emptyList()
+            }
+            return@LaunchedEffect
+        }
+        val matches = viewModel.findMatchingCredentialsForActiveTab()
+        pageAutofillMatches = matches
+    }
 
     Column(
         modifier = modifier
@@ -492,6 +506,77 @@ fun BrowserScreen(
                                 }
                             },
                             update = { _ -> }
+                        )
+                    }
+                }
+            }
+        }
+
+        if (pageAutofillMatches.isNotEmpty() && !editingUrl && dismissedAutofillDomain != tab.domain && !tab.isIncognito && !tab.isSslError) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp)
+                        .testTag("browser_autofill_banner"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Key,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (pageAutofillMatches.size == 1) {
+                                "Autofill saved login"
+                            } else {
+                                "${pageAutofillMatches.size} saved logins available"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (pageAutofillMatches.size == 1) {
+                                pageAutofillMatches.first().username
+                            } else {
+                                "Tap Fill to choose an account"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    TextButton(
+                        onClick = {
+                            autofillMatches = pageAutofillMatches
+                            if (pageAutofillMatches.size == 1) {
+                                onRequestAutofill(pageAutofillMatches)
+                            } else {
+                                showAutofillDialog = true
+                            }
+                        },
+                        modifier = Modifier.testTag("browser_autofill_banner_fill")
+                    ) {
+                        Text("Fill")
+                    }
+                    IconButton(
+                        onClick = { dismissedAutofillDomain = tab.domain },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Dismiss autofill suggestion",
+                            tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }

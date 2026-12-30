@@ -14,6 +14,7 @@ import androidx.annotation.RequiresApi
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import app.zenbrowser.android.BrowserApplication
+import app.zenbrowser.android.browser.SearchHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -74,7 +75,7 @@ class AutofillAuthActivity : FragmentActivity() {
                     val (entity, plain) = session.use { activeSession ->
                         withContext(Dispatchers.IO) {
                             val found = app.passwordRepository.findById(credId)
-                                ?.takeIf { it.origin == expectedOrigin }
+                                ?.takeIf { SearchHandler.isSafeCredentialOriginMatch(expectedOrigin, it.origin) }
                             val decrypted = if (found != null) {
                                 app.passwordRepository.decryptPasswordById(credId, activeSession)
                             } else {

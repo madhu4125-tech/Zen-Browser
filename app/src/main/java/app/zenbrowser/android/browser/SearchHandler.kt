@@ -157,6 +157,68 @@ object SearchHandler {
         return originA == originB
     }
 
+    private val COMMON_SECOND_LEVEL_TLDS = setOf(
+        "co.uk", "org.uk", "ac.uk", "gov.uk",
+        "co.in", "org.in", "ac.in", "gov.in", "net.in", "edu.in",
+        "com.au", "net.au", "org.au", "edu.au", "gov.au",
+        "co.jp", "ne.jp", "or.jp", "ac.jp", "go.jp",
+        "com.br", "com.mx", "com.sg", "com.hk", "com.tw", "com.tr",
+        "co.nz", "co.za", "co.kr", "co.il", "co.id", "co.th"
+    )
+
+    private val PURE_IPV4_HOST_REGEX = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
+
+    /**
+     * Extracts the registrable base domain (eTLD+1 approximation) for safe credential fallback
+     * matching (e.g. `accounts.google.com` -> `google.com`, `www.bank.co.in` -> `bank.co.in`).
+     * Returns null for IP addresses, localhost, or single-label hosts.
+     */
+    fun extractRegistrableDomain(urlOrHost: String?): String? {
+        if (urlOrHost.isNullOrBlank()) return null
+        val host = (parseHttpUrl(urlOrHost)?.host ?: urlOrHost)
+            .trim()
+            .trimEnd('.')
+            .lowercase(Locale.ROOT)
+        if (host.isBlank() || host == "localhost" || host.contains(':') || PURE_IPV4_HOST_REGEX.matches(host)) {
+            return null
+        }
+        val labels = host.split('.')
+        if (labels.size < 2 || labels.any { it.isBlank() }) return null
+        val lastTwo = "${labels[labels.size - 2]}.${labels[labels.size - 1]}"
+        return if (lastTwo in COMMON_SECOND_LEVEL_TLDS && labels.size >= 3) {
+            "${labels[labels.size - 3]}.$lastTwo"
+        } else {
+            lastTwo
+        }
+    }
+
+    /**
+     * Returns true when [savedOrigin] is safe to offer/fill for [pageUrl]:
+     * - Always true for exact origin match.
+     * - Otherwise allows same registrable domain (e.g. `www.`, `m.`, `login.`, `accounts.`),
+     *   same scheme or `http` -> `https` upgrade (never `https` -> `http` downgrade),
+     *   and matching default or explicit ports.
+     * - Rejects lookalikes (e.g. `evil-example.com`, `example.com.evil.org`) and cross-IP matches.
+     */
+    fun isSafeCredentialOriginMatch(pageUrl: String?, savedOrigin: String?): Boolean {
+        if (isExactOriginMatch(pageUrl, savedOrigin)) return true
+        val page = parseHttpUrl(pageUrl) ?: return false
+        val saved = parseHttpUrl(savedOrigin) ?: return false
+
+        // Never downgrade a saved HTTPS credential onto an HTTP page.
+        if (saved.scheme == "https" && page.scheme != "https") return false
+
+        val pageDefaultPort = HttpUrl.defaultPort(page.scheme)
+        val savedDefaultPort = HttpUrl.defaultPort(saved.scheme)
+        val portsMatch = (page.port == pageDefaultPort && saved.port == savedDefaultPort) ||
+            page.port == saved.port
+        if (!portsMatch) return false
+
+        val pageBase = extractRegistrableDomain(page.host) ?: return false
+        val savedBase = extractRegistrableDomain(saved.host) ?: return false
+        return pageBase == savedBase
+    }
+
     fun extractDomain(url: String?): String {
         if (url.isNullOrBlank()) return ""
         val parsed = parseHttpUrl(url) ?: return ""

@@ -103,7 +103,8 @@ class VaultController(
                 session.close()
                 return@launch
             }
-            if (!SearchHandler.isExactOriginMatch(activeTab.url, meta.origin)) {
+            val activeOrigin = SearchHandler.extractOrigin(activeTab.url)
+            if (activeOrigin == null || !SearchHandler.isSafeCredentialOriginMatch(activeTab.url, meta.origin)) {
                 session.close()
                 onEmitMessage("Blocked autofill: page origin does not match saved site.")
                 return@launch
@@ -116,8 +117,14 @@ class VaultController(
                 return@launch
             }
             val wv = webViewPool.getExisting(activeTab.id) ?: return@launch
-            BrowserWebViewPool.fillCredentialsSafely(wv, meta.origin, meta.username, plain)
-            onEmitMessage("Filled login for ${meta.username}")
+            BrowserWebViewPool.fillCredentialsSafely(wv, activeOrigin, meta.username, plain) { result ->
+                when (result) {
+                    "both" -> onEmitMessage("Filled login for ${meta.username}")
+                    "password" -> onEmitMessage("Filled password for ${meta.username}")
+                    "username" -> onEmitMessage("Filled username for ${meta.username}. Tap Autofill again on the password step.")
+                    else -> onEmitMessage("No login fields found on this page yet.")
+                }
+            }
         }
     }
 

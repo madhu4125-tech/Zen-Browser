@@ -58,6 +58,23 @@ class SearchHandlerTest {
     }
 
     @Test
+    fun supportsSafeSameSiteCredentialMatching() {
+        // Common Google CSV differences (www., m., accounts., login., http -> https)
+        assertEquals("example.com", SearchHandler.extractRegistrableDomain("www.example.com"))
+        assertEquals("bank.co.in", SearchHandler.extractRegistrableDomain("https://login.bank.co.in/auth"))
+        assertTrue(SearchHandler.isSafeCredentialOriginMatch("https://example.com/login", "https://www.example.com"))
+        assertTrue(SearchHandler.isSafeCredentialOriginMatch("https://accounts.google.com/signin", "https://www.google.com"))
+        assertTrue(SearchHandler.isSafeCredentialOriginMatch("https://m.example.com", "https://example.com"))
+        assertTrue(SearchHandler.isSafeCredentialOriginMatch("https://example.com/login", "http://example.com"))
+
+        // Reject HTTPS -> HTTP downgrade, lookalikes, and different ports/IPs
+        assertFalse(SearchHandler.isSafeCredentialOriginMatch("http://example.com/login", "https://example.com"))
+        assertFalse(SearchHandler.isSafeCredentialOriginMatch("https://evil-example.com/login", "https://example.com"))
+        assertFalse(SearchHandler.isSafeCredentialOriginMatch("https://example.com.evil.org/login", "https://example.com"))
+        assertFalse(SearchHandler.isSafeCredentialOriginMatch("http://127.0.0.1:8080", "http://127.0.0.1:3000"))
+    }
+
+    @Test
     fun recognizesMagnetIntentAndOtherExternalAppSchemes() {
         val magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=Sample"
         assertTrue(SearchHandler.isExternalScheme(magnet))

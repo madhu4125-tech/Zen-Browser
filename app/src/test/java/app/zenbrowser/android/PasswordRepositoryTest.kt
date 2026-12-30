@@ -185,4 +185,38 @@ class PasswordRepositoryTest {
             assertTrue(repository.findMatchesForUrl("https://trusted-bank.example.org/login").isEmpty())
         }
     }
+
+    @Test
+    fun findMatchesForUrlPrioritizesExactAndIncludesSafeSubdomainFallback() = runTest {
+        testSession().use { session ->
+            repository.saveCredential(
+                name = "Exact",
+                url = "https://accounts.example.com/login",
+                username = "exact@example.com",
+                plaintextPassword = "PassExact!1",
+                session = session
+            ).getOrThrow()
+            repository.saveCredential(
+                name = "Main WWW",
+                url = "https://www.example.com",
+                username = "www@example.com",
+                plaintextPassword = "PassWww!2",
+                session = session
+            ).getOrThrow()
+            repository.saveCredential(
+                name = "Evil Lookalike",
+                url = "https://evil-example.com",
+                username = "evil@example.com",
+                plaintextPassword = "PassEvil!3",
+                session = session
+            ).getOrThrow()
+
+            val matches = repository.findMatchesForUrl("https://accounts.example.com/signin")
+            assertEquals(listOf("exact@example.com", "www@example.com"), matches.map { it.username })
+
+            // HTTPS credential must not match an HTTP page
+            val httpMatches = repository.findMatchesForUrl("http://accounts.example.com/signin")
+            assertTrue(httpMatches.isEmpty())
+        }
+    }
 }

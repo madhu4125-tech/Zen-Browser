@@ -44,7 +44,12 @@ class PasswordRepository(
 
     suspend fun findMatchesForUrl(pageUrl: String): List<PasswordMeta> {
         val origin = SearchHandler.extractOrigin(pageUrl) ?: return emptyList()
-        return passwordDao.findByOrigin(origin).map { PasswordMeta.fromEntity(it) }
+        val exact = passwordDao.findByOrigin(origin)
+        val exactIds = exact.mapTo(HashSet()) { it.id }
+        val fallback = passwordDao.getAllSnapshot().filter { entity ->
+            entity.id !in exactIds && SearchHandler.isSafeCredentialOriginMatch(pageUrl, entity.origin)
+        }
+        return (exact + fallback).map { PasswordMeta.fromEntity(it) }
     }
 
     suspend fun findExact(origin: String, username: String): PasswordEntity? {

@@ -29,10 +29,19 @@ object PrivacyManager {
         desktopMode: Boolean,
         isIncognito: Boolean = false
     ) {
-        val cookieManager = CookieManager.getInstance()
+        val allowThirdParty = !isIncognito && !preferences.blockThirdPartyCookies
+        val profileCookieManager = if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            runCatching {
+                androidx.webkit.ProfileStore.getInstance()
+                    .getOrCreateProfile(INCOGNITO_PROFILE_NAME)
+                    .cookieManager
+            }.getOrNull()
+        } else {
+            null
+        }
+        val cookieManager = profileCookieManager ?: CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
         // Always block third-party cookies inside private tabs regardless of global preference.
-        val allowThirdParty = !isIncognito && !preferences.blockThirdPartyCookies
         cookieManager.setAcceptThirdPartyCookies(webView, allowThirdParty)
 
         val settings = webView.settings
@@ -76,6 +85,31 @@ object PrivacyManager {
             // Reset to Android System WebView default mobile UA.
             settings.userAgentString = null
         }
+    }
+
+    const val INCOGNITO_PROFILE_NAME = "zen_incognito"
+
+    fun clearIncognitoData(context: Context, onComplete: (isolatedProfile: Boolean) -> Unit = {}) {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            val profileStore = runCatching { androidx.webkit.ProfileStore.getInstance() }.getOrNull()
+            if (profileStore != null) {
+                runCatching {
+                    val profile = profileStore.getProfile(INCOGNITO_PROFILE_NAME)
+                    profile?.cookieManager?.removeAllCookies {
+                        profile.cookieManager.flush()
+                        runCatching { profile.webStorage.deleteAllData() }
+                        runCatching { profileStore.deleteProfile(INCOGNITO_PROFILE_NAME) }
+                        onComplete(true)
+                    } ?: run {
+                        onComplete(true)
+                    }
+                }.onFailure {
+                    clearCookiesAndWebsiteData(context) { onComplete(false) }
+                }
+                return
+            }
+        }
+        clearCookiesAndWebsiteData(context) { onComplete(false) }
     }
 
     fun clearCookiesAndWebsiteData(context: Context, onComplete: () -> Unit = {}) {

@@ -63,7 +63,7 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
         android:theme="@style/Theme.Browser"
-        tools:targetApi="34">
+        tools:targetApi="37">
 
         <!-- Optional: disable Android WebView Safe Browsing opt-in telemetry if desired;
              Safe Browsing itself is enabled in WebView settings. -->

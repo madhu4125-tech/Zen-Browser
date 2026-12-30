@@ -57,10 +57,15 @@ data class PendingDownloadPrompt(
  *   `@JavascriptInterface`.
  */
 class BrowserWebViewPool(
-    private val maxLiveViews: Int = 4
+    private val maxLiveViews: Int = 4,
+    private val maxSavedStates: Int = 20
 ) {
     private val liveViews = LinkedHashMap<String, WebView>(maxLiveViews, 0.75f, true)
-    private val savedStates = HashMap<String, Bundle>()
+    private val savedStates = object : LinkedHashMap<String, Bundle>(maxSavedStates, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bundle>?): Boolean {
+            return size > maxSavedStates
+        }
+    }
 
     fun getExisting(tabId: String): WebView? = liveViews[tabId]
 
@@ -109,6 +114,11 @@ class BrowserWebViewPool(
         val contextWrapper = MutableContextWrapper(context.applicationContext)
 
         val webView = WebView(contextWrapper).apply {
+            if (tab.isIncognito && androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.MULTI_PROFILE)) {
+                runCatching {
+                    androidx.webkit.WebViewCompat.setProfile(this, PrivacyManager.INCOGNITO_PROFILE_NAME)
+                }
+            }
             val prefs = preferencesProvider()
             PrivacyManager.applyToWebView(this, prefs, tab.desktopMode, tab.isIncognito)
 

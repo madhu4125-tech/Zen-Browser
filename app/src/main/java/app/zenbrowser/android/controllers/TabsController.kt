@@ -44,8 +44,12 @@ class TabsController(
             webViewPool.discard(tabId, preserveState = false)
         },
         onLastIncognitoTabClosed = {
-            PrivacyManager.clearCookiesAndWebsiteData(context) {
-                onEmitMessage("Private session closed. Cookies and site storage cleared.")
+            PrivacyManager.clearIncognitoData(context) { isolated ->
+                if (isolated) {
+                    onEmitMessage("Private session closed. Private cookies and site storage cleared.")
+                } else {
+                    onEmitMessage("Private session closed. Cookies and site storage cleared (shared WebView profile).")
+                }
             }
         }
     )

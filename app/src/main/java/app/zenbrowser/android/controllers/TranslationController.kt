@@ -47,7 +47,7 @@ class TranslationController(
     private val _downloadedModels = MutableStateFlow<Set<String>>(emptySet())
     val downloadedModels: StateFlow<Set<String>> = _downloadedModels.asStateFlow()
 
-    private val autoTranslateAttemptedUrls = mutableSetOf<String>()
+    private val autoTranslateAttemptedUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val translationJobsByTab = HashMap<String, Job>()
 
     fun clearAttempted(tabId: String, url: String) {
@@ -56,11 +56,14 @@ class TranslationController(
 
     fun cancelTabJob(tabId: String) {
         translationJobsByTab.remove(tabId)?.cancel()
+        val prefix = "$tabId:"
+        autoTranslateAttemptedUrls.removeIf { it.startsWith(prefix) }
     }
 
     fun cancelAll() {
         translationJobsByTab.values.forEach { it.cancel() }
         translationJobsByTab.clear()
+        autoTranslateAttemptedUrls.clear()
     }
 
     fun maybeAutoTranslate(tabId: String, url: String) {

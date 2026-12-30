@@ -230,33 +230,36 @@ class PasswordRepository(
      * Requires a [VaultSession] unlocked via BiometricPrompt CryptoObject.
      */
     suspend fun exportEncryptedBackup(passphrase: CharArray, session: VaultSession): Result<String> {
-        return runCatching {
-            if (passphrase.size < 8) {
-                passphrase.fill('\u0000')
-                throw IllegalArgumentException("Backup passphrase must be at least 8 characters.")
+        return try {
+            runCatching {
+                if (passphrase.size < 8) {
+                    throw IllegalArgumentException("Backup passphrase must be at least 8 characters.")
+                }
+                val entities = passwordDao.getAllSnapshot()
+                val arr = JSONArray()
+                for (entity in entities) {
+                    val plain = session.decrypt(
+                        EncryptedPayload(entity.encryptedPasswordBase64, entity.ivBase64)
+                    )
+                    arr.put(
+                        JSONObject().apply {
+                            put("name", entity.name)
+                            put("url", entity.url)
+                            put("username", entity.username)
+                            put("password", plain)
+                            put("notes", entity.notes)
+                        }
+                    )
+                }
+                val payload = JSONObject().apply {
+                    put("format", "zen-browser-vault")
+                    put("version", 1)
+                    put("entries", arr)
+                }.toString()
+                encryptionManager.encryptBackup(payload, passphrase)
             }
-            val entities = passwordDao.getAllSnapshot()
-            val arr = JSONArray()
-            for (entity in entities) {
-                val plain = session.decrypt(
-                    EncryptedPayload(entity.encryptedPasswordBase64, entity.ivBase64)
-                )
-                arr.put(
-                    JSONObject().apply {
-                        put("name", entity.name)
-                        put("url", entity.url)
-                        put("username", entity.username)
-                        put("password", plain)
-                        put("notes", entity.notes)
-                    }
-                )
-            }
-            val payload = JSONObject().apply {
-                put("format", "zen-browser-vault")
-                put("version", 1)
-                put("entries", arr)
-            }.toString()
-            encryptionManager.encryptBackup(payload, passphrase)
+        } finally {
+            passphrase.fill('\u0000')
         }
     }
 

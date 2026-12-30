@@ -211,26 +211,29 @@ class VaultController(
         return withContext(Dispatchers.IO) { passwordRepo.findMatchesForUrl(url) }
     }
 
+    private fun readUriTextBounded(uri: Uri, maxBytes: Int, label: String): String? {
+        return context.contentResolver.openInputStream(uri)?.use { stream ->
+            val buffer = ByteArray(8192)
+            val out = ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > maxBytes) {
+                    throw IllegalArgumentException("$label is too large (max ${maxBytes / (1024 * 1024)} MB).")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
+        }
+    }
+
     fun loadChromeCsvFromUri(uri: Uri) {
         scope.launch {
             val csvText = withContext(Dispatchers.IO) {
                 runCatching {
-                    val maxBytes = 10 * 1024 * 1024
-                    context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val buffer = ByteArray(8192)
-                        val out = ByteArrayOutputStream()
-                        var total = 0
-                        while (true) {
-                            val read = stream.read(buffer)
-                            if (read <= 0) break
-                            total += read
-                            if (total > maxBytes) {
-                                throw IllegalArgumentException("CSV file is too large (max 10 MB).")
-                            }
-                            out.write(buffer, 0, read)
-                        }
-                        out.toString(Charsets.UTF_8.name())
-                    }
+                    readUriTextBounded(uri, MAX_IMPORT_BYTES, "CSV file")
                 }.getOrElse { err ->
                     onEmitMessage(err.message ?: "Could not read selected CSV file.")
                     return@withContext null
@@ -240,7 +243,9 @@ class VaultController(
             val existing = withContext(Dispatchers.IO) {
                 passwordRepo.getAllSnapshot().associate { (it.origin to it.username) to it.id }
             }
-            val parsed = ChromeCsvImporter.parseCsv(csvText, existing)
+            val parsed = withContext(Dispatchers.Default) {
+                ChromeCsvImporter.parseCsv(csvText, existing)
+            }
             parsed.fold(
                 onSuccess = { items ->
                     if (items.isEmpty()) {
@@ -316,12 +321,14 @@ class VaultController(
         scope.launch {
             val envelope = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                    readUriTextBounded(uri, MAX_IMPORT_BYTES, "Backup file")
+                }.getOrElse { err ->
+                    onEmitMessage(err.message ?: "Could not read backup file.")
+                    return@withContext null
+                }
             }
             if (envelope.isNullOrBlank()) {
                 session.close()
-                onEmitMessage("Could not read backup file.")
                 return@launch
             }
             val res = withContext(Dispatchers.IO) {
@@ -342,5 +349,9 @@ class VaultController(
         clipboardClearJob?.cancel()
         lockMemory()
         clearCsvPreview()
+    }
+
+    companion object {
+        private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024 // 10 MB
     }
 }

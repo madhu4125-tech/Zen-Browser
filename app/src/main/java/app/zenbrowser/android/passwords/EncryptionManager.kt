@@ -99,7 +99,13 @@ class EncryptionManager(private val context: Context? = null) {
          */
         fun encryptWithKey(key: SecretKey, plaintext: CharArray): EncryptedPayload {
             val cipher = Cipher.getInstance(TRANSFORMATION)
-            val bytes = String(plaintext).toByteArray(StandardCharsets.UTF_8)
+            val charBuffer = java.nio.CharBuffer.wrap(plaintext)
+            val byteBuffer = StandardCharsets.UTF_8.encode(charBuffer)
+            val bytes = ByteArray(byteBuffer.remaining())
+            byteBuffer.get(bytes)
+            if (byteBuffer.hasArray()) {
+                byteBuffer.array().fill(0)
+            }
             return try {
                 cipher.init(Cipher.ENCRYPT_MODE, key)
                 val encrypted = cipher.doFinal(bytes)
@@ -318,7 +324,7 @@ class EncryptionManager(private val context: Context? = null) {
                 keyStore.deleteEntry(KEY_ALIAS)
             }
         }
-        dekPrefs().edit().clear().apply()
+        dekPrefs().edit().clear().commit()
     }
 
     fun encryptBackup(jsonPayload: String, passphrase: CharArray): String {

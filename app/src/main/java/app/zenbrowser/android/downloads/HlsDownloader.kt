@@ -203,7 +203,20 @@ class HlsDownloader(
             if (!response.isSuccessful) {
                 return HlsPlaylistParseResult.Unsupported("Unable to fetch playlist (HTTP ${response.code}).")
             }
-            response.body?.string().orEmpty()
+            val stream = response.body?.byteStream() ?: return HlsPlaylistParseResult.Unsupported("Empty playlist response.")
+            val buffer = ByteArray(8192)
+            val out = java.io.ByteArrayOutputStream()
+            var total = 0
+            while (true) {
+                val read = stream.read(buffer)
+                if (read <= 0) break
+                total += read
+                if (total > MAX_PLAYLIST_BYTES) {
+                    return HlsPlaylistParseResult.Unsupported("HLS playlist exceeds the 2 MB safety limit.")
+                }
+                out.write(buffer, 0, read)
+            }
+            out.toString(Charsets.UTF_8.name())
         }
         val parsed = parsePlaylist(url, bodyText)
         return if (parsed is HlsPlaylistParseResult.MasterPlaylist) {
@@ -272,7 +285,8 @@ class HlsDownloader(
     }
 
     companion object {
-        private const val USER_AGENT = "Mozilla/5.0 (Android) ZenBrowser/1.2.0"
+        private val USER_AGENT = "Mozilla/5.0 (Android) ZenBrowser/${app.zenbrowser.android.BuildConfig.VERSION_NAME}"
+        const val MAX_PLAYLIST_BYTES = 2 * 1024 * 1024 // 2 MB
         const val MAX_SEGMENTS = 1000
         const val MAX_TOTAL_BYTES = 500L * 1024L * 1024L // 500 MB
 

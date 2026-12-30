@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.1.0)'
+        description: 'Release tag name (e.g. v1.2.0)'
         required: true
-        default: 'v1.1.0'
+        default: 'v1.2.0'
         type: string
 
 permissions:
@@ -23,10 +23,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@3a4f6e1af504cf6a31855fa899c6aa5355ba6c12 # v4.7.0
         with:
           distribution: 'temurin'
           java-version: ${{ env.JAVA_VERSION }}
@@ -100,7 +103,7 @@ jobs:
           fi
           TAG="$(echo "${TAG}" | tr -d '[:space:]')"
           if [[ ! "${TAG}" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
-            echo "::error::Tag must use semantic versioning, for example v1.1.0."
+            echo "::error::Tag must use semantic versioning, for example v1.2.0."
             exit 1
           fi
           MAJOR="${BASH_REMATCH[1]}"
@@ -153,6 +156,7 @@ jobs:
         id: build_apk
         shell: bash
         env:
+          EVENT_NAME: ${{ github.event_name }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION_CODE: ${{ steps.version.outputs.version_code }}
           VERSION_NAME: ${{ steps.version.outputs.clean }}
@@ -167,6 +171,9 @@ jobs:
           TMP_KEYSTORE="${RUNNER_TEMP}/upload-keystore.jks"
           TMP_CHECK_JAVA="${RUNNER_TEMP}/CheckKey.java"
           trap 'rm -f "${TMP_KEYSTORE}" "${TMP_CHECK_JAVA}"' EXIT
+
+          IS_PRERELEASE="false"
+          SIGNING_WARNING=""
 
           if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${STORE_PASSWORD}" ] && [ -n "${KEY_PASSWORD}" ]; then
             echo "Configuring permanent release signing keystore..."
@@ -221,12 +228,18 @@ jobs:
             fi
 
             SIGNING_MODE="Signed release build (permanent key — supports in-place updates; R8 minified, resource-shrunk, ARM-targeted)"
-            INSTALL_NOTE="Install directly over the previous release signed with the same key to keep all data. (If upgrading from an older debug-signed build, export an encrypted vault backup, uninstall once, then install this APK.)"
+            INSTALL_NOTE="Install directly over the previous release signed with the same key and application ID (app.zenbrowser.android) to keep all data. If upgrading from an older com.aistudio build, export an encrypted vault backup first."
           else
-            echo "::warning::Release signing secrets not set; falling back to ephemeral debugConfig signing."
+            if [ "${EVENT_NAME}" = "push" ]; then
+              echo "::error::Missing KEYSTORE_BASE64, STORE_PASSWORD, or KEY_PASSWORD secrets on tag push release build. Aborting."
+              exit 1
+            fi
+            echo "::warning::Release signing secrets not set; publishing manual dispatch build as a prerelease signed with an ephemeral debug key."
             unset KEYSTORE_PATH STORE_PASSWORD KEY_PASSWORD
-            SIGNING_MODE="Release build (ephemeral per-run signing; R8 minified, resource-shrunk, ARM-targeted)"
-            INSTALL_NOTE="Uninstall the previous version before installing this release (app data will be removed). Configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets for in-place updates."
+            IS_PRERELEASE="true"
+            SIGNING_WARNING="> **Warning:** This prerelease was built without permanent signing secrets and uses an ephemeral key. Do NOT use it for in-place updates over a production install."
+            SIGNING_MODE="Prerelease build (ephemeral per-run signing; R8 minified, resource-shrunk, ARM-targeted)"
+            INSTALL_NOTE="Uninstall any previous ephemeral build before installing this APK (app data will be removed). Configure KEYSTORE_BASE64, STORE_PASSWORD, and KEY_PASSWORD secrets for signed tag releases."
           fi
 
           ./gradlew :app:assembleRelease \
@@ -244,6 +257,12 @@ jobs:
           echo "apk_path=${APK_DEST}" >> "$GITHUB_OUTPUT"
           echo "apk_type=${SIGNING_MODE}" >> "$GITHUB_OUTPUT"
           echo "install_note=${INSTALL_NOTE}" >> "$GITHUB_OUTPUT"
+          echo "is_prerelease=${IS_PRERELEASE}" >> "$GITHUB_OUTPUT"
+          {
+            echo "signing_warning<<EOF"
+            echo "${SIGNING_WARNING}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Compute APK checksum and size
         id: apk_meta
@@ -266,12 +285,15 @@ jobs:
           TAG: ${{ steps.version.outputs.tag }}
           APK_TYPE: ${{ steps.build_apk.outputs.apk_type }}
           INSTALL_NOTE: ${{ steps.build_apk.outputs.install_note }}
+          SIGNING_WARNING: ${{ steps.build_apk.outputs.signing_warning }}
           APK_SIZE: ${{ steps.apk_meta.outputs.size }}
           APK_SHA256: ${{ steps.apk_meta.outputs.sha256 }}
         run: |
           set -euo pipefail
           cat > "${RUNNER_TEMP}/release_notes.md" <<EOF
           ## Zen Browser ${TAG}
+
+          ${SIGNING_WARNING}
 
           **Build type:** ${APK_TYPE}
           **APK size:** ${APK_SIZE}
@@ -280,18 +302,19 @@ jobs:
 
           ### Highlights
           - Minimal / Zen + Editorial interface with adaptive system light/dark themes
-          - Android System WebView engine with Google Search and local tracker blocking
-          - Third-party cookie blocking and strict SSL error enforcement
-          - On-device automatic website translation into English (Google ML Kit)
+          - Android System WebView engine with selectable search engine (DuckDuckGo, Brave, Startpage, Google) and expanded local tracker blocking
+          - Private (incognito) tabs with suppressed history and automatic cookie/storage clearing on close
+          - Third-party cookie blocking, strict SSL error enforcement, file uploads, and fullscreen video playback
+          - On-device automatic website translation into English (Google ML Kit) via origin-validated WebMessage listener
           - Distraction-free reading mode with adjustable Newsreader typography and warm sepia paper
-          - Built-in file download manager and direct video downloader (respects DRM)
-          - Local Android Keystore AES-256-GCM password vault with mandatory per-access biometric verification
-          - RFC-4180 Chrome password CSV importer with duplicate handling and encrypted backup/restore
+          - Built-in file download manager (with Cookie/Referer headers and content-URI enforcement) and unencrypted HLS (.m3u8) segment download & merge
+          - Hardware-backed Android Keystore password vault requiring BIOMETRIC_STRONG + CryptoObject on every secret operation
+          - Local crash logs with automatic URL and email redaction
 
           ### Known Limitations
-          - On-device translation skips cross-origin iframes, canvas elements, and text embedded inside images.
-          - Video downloading only supports accessible direct formats (MP4, WebM, 3GP, M4V, MOV) and unencrypted M3U8 playlists. Blob URLs, DRM, and authenticated streams are not bypassed.
-          - No browser prevents first-party website tracking, browser fingerprinting, server logs, or search-engine logging.
+          - On-device translation downloads language models and ML Kit diagnostics make network requests to Google services.
+          - Video downloading supports direct formats (MP4, WebM, 3GP, M4V, MOV) and unencrypted HLS playlists. Encrypted HLS (#EXT-X-KEY), blob URLs, and DRM streams are not bypassed.
+          - Safe Browsing checks and your selected search engine make network requests outside local tracker blocking.
 
           ### Installation
           Download the APK from **Assets** below and follow the installation note above.
@@ -303,17 +326,25 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ steps.version.outputs.tag }}
           APK: ${{ steps.build_apk.outputs.apk_path }}
+          CHECKSUM: ${{ steps.apk_meta.outputs.checksum_path }}
+          IS_PRERELEASE: ${{ steps.build_apk.outputs.is_prerelease }}
           TARGET_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
           NOTES="${RUNNER_TEMP}/release_notes.md"
 
+          PRERELEASE_ARGS=()
+          if [ "${IS_PRERELEASE}" = "true" ]; then
+            PRERELEASE_ARGS=(--prerelease)
+          fi
+
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "${APK}" "${{ steps.apk_meta.outputs.checksum_path }}" --clobber
-            gh release edit "${TAG}" --notes-file "${NOTES}"
+            gh release upload "${TAG}" "${APK}" "${CHECKSUM}" --clobber
+            gh release edit "${TAG}" --notes-file "${NOTES}" "${PRERELEASE_ARGS[@]}"
           else
-            gh release create "${TAG}" "${APK}" "${{ steps.apk_meta.outputs.checksum_path }}" \
+            gh release create "${TAG}" "${APK}" "${CHECKSUM}" \
               --target "${TARGET_SHA}" \
               --title "Zen Browser ${TAG}" \
-              --notes-file "${NOTES}"
+              --notes-file "${NOTES}" \
+              "${PRERELEASE_ARGS[@]}"
           fi

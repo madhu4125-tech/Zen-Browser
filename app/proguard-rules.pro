@@ -1,17 +1,13 @@
-# ProGuard / R8 rules for Zen Browser (V1.2.0)
+# ProGuard / R8 rules for Zen Browser
 
-# Keep only the restricted translation JS bridge methods
--keepclassmembers class com.example.translation.TranslationBridge {
-    @android.webkit.JavascriptInterface public *;
-}
-
-# Keep Room entities, DAOs, and generated database classes
--keep class com.example.data.** { *; }
+# Keep Room entities, DAOs, and generated database classes only (not repositories/DataStore)
+-keep @androidx.room.Entity class app.zenbrowser.android.data.** { *; }
+-keep @androidx.room.Dao interface app.zenbrowser.android.data.** { *; }
 -keep class * extends androidx.room.RoomDatabase { *; }
 
 # Keep Autofill entry points & biometric gate Activity
--keep class com.example.passwords.BrowserAutofillService { *; }
--keep class com.example.passwords.AutofillAuthActivity { *; }
+-keep class app.zenbrowser.android.passwords.BrowserAutofillService { *; }
+-keep class app.zenbrowser.android.passwords.AutofillAuthActivity { *; }
 
 # Keep generic signatures and runtime annotations needed by Room, Coroutines, and ML Kit
 -keepattributes Signature,InnerClasses,EnclosingMethod,*Annotation*

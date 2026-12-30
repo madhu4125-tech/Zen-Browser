@@ -338,6 +338,9 @@ class MainActivity : FragmentActivity() {
                                     onSetDesktopDefault = viewModel::setDesktopModeDefault,
                                     onSetRestoreTabs = viewModel::setRestoreTabs,
                                     onSetJavascriptEnabled = viewModel::setJavascriptEnabled,
+                                    onSetConfirmBeforeExit = viewModel::setConfirmBeforeExit,
+                                    onSetClearTabsOnExit = viewModel::setClearTabsOnExit,
+                                    onSetClearCrashLogsOnExit = viewModel::setClearCrashLogsOnExit,
                                     onOpenAbout = { viewModel.openSecondary(SecondaryScreen.ABOUT) },
                                     onBack = { viewModel.navigateBack() }
                                 )
@@ -466,7 +469,13 @@ class MainActivity : FragmentActivity() {
                                 tabCount = totalTabCount,
                                 activeDownloadCount = activeDownloadCount,
                                 onSelect = viewModel::navigatePrimary,
-                                onExit = { showExitDialog = true },
+                                onExit = {
+                                    if (preferences.confirmBeforeExit) {
+                                        showExitDialog = true
+                                    } else {
+                                        viewModel.clearAllAndExit { finishAndRemoveTask() }
+                                    }
+                                },
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
 

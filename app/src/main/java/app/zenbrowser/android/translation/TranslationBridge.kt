@@ -47,7 +47,7 @@ class TranslationBridge(
         const val TYPE_TEXT_BATCH = "text_batch"
         const val TYPE_ARTICLE = "article"
         private const val MAX_PAYLOAD_CHARS = 250_000
-        private val ALLOWED_ORIGIN_RULES = setOf("https://*", "http://*")
+        private val ALLOWED_ORIGIN_RULES = setOf("*")
 
         fun attach(webView: WebView, listener: TranslationBridge): Boolean {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {

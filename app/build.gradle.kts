@@ -77,7 +77,7 @@ android {
   }
   testOptions { unitTests { isIncludeAndroidResources = true } }
   sourceSets {
-    getByName("test").assets.srcDir("$projectDir/schemas")
+    getByName("test").assets.directories.add("$projectDir/schemas")
   }
   dependenciesInfo {
     includeInApk = false

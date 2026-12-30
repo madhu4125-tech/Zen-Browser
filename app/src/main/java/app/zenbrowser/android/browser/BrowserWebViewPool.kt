@@ -356,7 +356,7 @@ class BrowserWebViewPool(
         liveViews.remove(tabId)?.let { wv ->
             runCatching {
                 if (preserveState) {
-                    val hasHistory = (wv.copyBackForwardList()?.size ?: 0) > 0
+                    val hasHistory = wv.copyBackForwardList().size > 0
                     if (hasHistory) {
                         val bundle = Bundle()
                         if (wv.saveState(bundle) != null) {

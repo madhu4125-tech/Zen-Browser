@@ -130,15 +130,25 @@ fun FloatingBottomNavBar(
                     onClick = { onSelect(PrimaryDestination.MORE) }
                 )
                 if (onExit != null) {
-                    NavItem(
-                        label = "Exit",
-                        selected = false,
-                        icon = Icons.Rounded.PowerSettingsNew,
-                        selectedIcon = Icons.Rounded.PowerSettingsNew,
-                        tag = "nav_exit",
-                        tintOverride = MaterialTheme.colorScheme.error,
-                        onClick = onExit
+                    Box(
+                        modifier = Modifier
+                            .width(1.dp)
+                            .height(26.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant)
                     )
+                    androidx.compose.material3.IconButton(
+                        onClick = onExit,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .testTag("nav_exit")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PowerSettingsNew,
+                            contentDescription = "Clear data and exit",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
                 }
             }
         }

@@ -38,4 +38,18 @@ class ChromeCsvImporterTest {
         val res = ChromeCsvImporter.parseCsv("foo,bar,baz\n1,2,3\n")
         assertTrue(res.isFailure)
     }
+
+    @Test
+    fun tracksSkippedAndroidAppEntriesAndInvalidRows() {
+        val csv = "name,url,username,password,note\n" +
+            "Example,https://example.com/login,alice,secret123,\n" +
+            "Some App,android://abc123==@com.example.app/,bob,apppass,\n" +
+            "Another App,android://def456==@com.other.app/,carol,apppass2,\n" +
+            "Missing Pass,https://broken.example.com,dave,,\n"
+        val res = ChromeCsvImporter.parseCsvWithStats(csv).getOrThrow()
+        assertEquals(1, res.items.size)
+        assertEquals(2, res.skippedAndroidAppCount)
+        assertEquals(1, res.skippedOtherCount)
+        res.items.forEach { it.wipe() }
+    }
 }

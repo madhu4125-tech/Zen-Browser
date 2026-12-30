@@ -64,6 +64,7 @@ class BrowserApplication : Application() {
         appScope.launch {
             val loaded = TrackerBlocker.loadFromAssets(this@BrowserApplication)
             trackerBlocker.updateDomains(loaded)
+            app.zenbrowser.android.updater.GitHubUpdater.cleanStaleUpdateApks(this@BrowserApplication)
         }
         translationManager = TranslationManager()
         fileDownloadManager = FileDownloadManager(this, browserRepository)

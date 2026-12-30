@@ -45,6 +45,12 @@ data class ChromeImportSummary(
     val skippedCount: Int
 )
 
+data class ChromeCsvParseResult(
+    val items: List<ParsedChromeCredential>,
+    val skippedAndroidAppCount: Int,
+    val skippedOtherCount: Int
+)
+
 /**
  * RFC-4180 compliant Chrome CSV importer.
  * - Never writes plaintext credentials to disk or logs.
@@ -56,11 +62,19 @@ object ChromeCsvImporter {
     fun parseCsv(
         csvContent: String,
         existingOriginsAndUsers: Map<Pair<String, String>, Long> = emptyMap()
-    ): Result<List<ParsedChromeCredential>> {
+    ): Result<List<ParsedChromeCredential>> =
+        parseCsvWithStats(csvContent, existingOriginsAndUsers).map { it.items }
+
+    fun parseCsvWithStats(
+        csvContent: String,
+        existingOriginsAndUsers: Map<Pair<String, String>, Long> = emptyMap()
+    ): Result<ChromeCsvParseResult> {
         return runCatching {
             val cleaned = csvContent.removePrefix("\uFEFF")
             val rows = parseRfc4180Rows(cleaned)
-            if (rows.isEmpty()) return@runCatching emptyList()
+            if (rows.isEmpty()) {
+                return@runCatching ChromeCsvParseResult(emptyList(), 0, 0)
+            }
 
             val header = rows.first().map { it.trim().lowercase() }
             val nameIdx = header.indexOf("name")
@@ -76,19 +90,35 @@ object ChromeCsvImporter {
             }
 
             val parsed = mutableListOf<ParsedChromeCredential>()
+            var skippedAndroid = 0
+            var skippedOther = 0
             for (r in 1 until rows.size) {
                 val row = rows[r]
                 if (row.all { it.isBlank() }) continue
                 val rawUrl = row.getOrNull(urlIdx)?.trim().orEmpty()
                 val username = row.getOrNull(userIdx)?.trim().orEmpty()
                 val password = row.getOrNull(passIdx).orEmpty()
-                if (rawUrl.isBlank() || username.isBlank() || password.isEmpty()) continue
+                if (rawUrl.isBlank() || username.isBlank() || password.isEmpty()) {
+                    skippedOther++
+                    continue
+                }
+                if (rawUrl.startsWith("android://", ignoreCase = true)) {
+                    skippedAndroid++
+                    continue
+                }
 
                 val safeUrl = SearchHandler.sanitizeNavigationUrl(rawUrl)
                     ?: SearchHandler.resolveInputToUrl(rawUrl)
                         ?.takeIf { SearchHandler.isLikelyUrl(rawUrl) }
-                    ?: continue
-                val origin = SearchHandler.extractOrigin(safeUrl) ?: continue
+                if (safeUrl == null) {
+                    skippedOther++
+                    continue
+                }
+                val origin = SearchHandler.extractOrigin(safeUrl)
+                if (origin == null) {
+                    skippedOther++
+                    continue
+                }
                 val name = row.getOrNull(nameIdx)?.trim().orEmpty()
                     .ifBlank { SearchHandler.extractDomain(safeUrl) }
                 val notes = if (noteIdx >= 0) row.getOrNull(noteIdx)?.trim().orEmpty() else ""
@@ -110,7 +140,11 @@ object ChromeCsvImporter {
                     )
                 )
             }
-            parsed
+            ChromeCsvParseResult(
+                items = parsed,
+                skippedAndroidAppCount = skippedAndroid,
+                skippedOtherCount = skippedOther
+            )
         }
     }
 

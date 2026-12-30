@@ -79,6 +79,16 @@ private val EditorialDarkColorScheme = darkColorScheme(
     onErrorContainer = DarkOnTerracottaContainer
 )
 
+private val EditorialAmoledColorScheme = EditorialDarkColorScheme.copy(
+    background = Color.Black,
+    surface = Color.Black,
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF1A1A1A),
+    surfaceContainerHighest = Color(0xFF222222)
+)
+
 val BrowserShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
     small = RoundedCornerShape(10.dp),
@@ -95,10 +105,14 @@ fun BrowserTheme(
     val darkTheme = when (themeMode) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
-        ThemeMode.DARK -> true
+        ThemeMode.DARK, ThemeMode.AMOLED -> true
     }
 
-    val colorScheme = if (darkTheme) EditorialDarkColorScheme else EditorialLightColorScheme
+    val colorScheme = when {
+        themeMode == ThemeMode.AMOLED -> EditorialAmoledColorScheme
+        darkTheme -> EditorialDarkColorScheme
+        else -> EditorialLightColorScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {

@@ -440,6 +440,9 @@ fun SettingsScreen(
     onSetDesktopDefault: (Boolean) -> Unit,
     onSetRestoreTabs: (Boolean) -> Unit,
     onSetJavascriptEnabled: (Boolean) -> Unit,
+    onSetConfirmBeforeExit: (Boolean) -> Unit = {},
+    onSetClearTabsOnExit: (Boolean) -> Unit = {},
+    onSetClearCrashLogsOnExit: (Boolean) -> Unit = {},
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -569,6 +572,14 @@ fun SettingsScreen(
                             SwitchSettingRow("Block third-party cookies", "Keep first-party sessions working", preferences.blockThirdPartyCookies, onSetThirdPartyCookies)
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             SwitchSettingRow("Safe Browsing", "WebView warning protection", preferences.safeBrowsingEnabled, onSetSafeBrowsing)
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        EditorialCard {
+                            SwitchSettingRow("Confirm before exit", "Ask before clearing data and closing", preferences.confirmBeforeExit, onSetConfirmBeforeExit)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SwitchSettingRow("Clear open tabs on exit", "Also close and wipe saved tabs", preferences.clearTabsOnExit, onSetClearTabsOnExit)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SwitchSettingRow("Clear crash logs on exit", "Remove local diagnostic reports", preferences.clearCrashLogsOnExit, onSetClearCrashLogsOnExit)
                         }
                     }
 
@@ -790,14 +801,19 @@ fun AboutScreen(
     }
 
     availableRelease?.let { release ->
+        val isLargeDownload = release.apkSizeBytes > 25L * 1024L * 1024L
         AlertDialog(
             onDismissRequest = { availableRelease = null },
-            title = { Text("Update available: ${release.tagName}") },
+            title = { Text("Update: v${BuildConfig.VERSION_NAME} → ${release.tagName}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (release.apkSizeBytes > 0L) {
                         Text(
-                            "Size: ${FileDownloadManager.formatBytes(release.apkSizeBytes)}",
+                            text = if (isLargeDownload) {
+                                "Size: ${FileDownloadManager.formatBytes(release.apkSizeBytes)} · Wi-Fi recommended"
+                            } else {
+                                "Size: ${FileDownloadManager.formatBytes(release.apkSizeBytes)}"
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -806,6 +822,19 @@ fun AboutScreen(
                         release.notes.take(1200),
                         style = MaterialTheme.typography.bodySmall
                     )
+                    if (release.htmlUrl.startsWith("https://")) {
+                        TextButton(
+                            onClick = {
+                                runCatching {
+                                    context.startActivity(
+                                        Intent(Intent.ACTION_VIEW, android.net.Uri.parse(release.htmlUrl))
+                                    )
+                                }
+                            }
+                        ) {
+                            Text("Open release on GitHub")
+                        }
+                    }
                 }
             },
             confirmButton = {

@@ -251,14 +251,29 @@ class VaultController(
                 passwordRepo.getAllSnapshot().associate { (it.origin to it.username) to it.id }
             }
             val parsed = withContext(Dispatchers.Default) {
-                ChromeCsvImporter.parseCsv(csvText, existing)
+                ChromeCsvImporter.parseCsvWithStats(csvText, existing)
             }
             parsed.fold(
-                onSuccess = { items ->
-                    if (items.isEmpty()) {
-                        onEmitMessage("No valid password entries found in CSV.")
+                onSuccess = { result ->
+                    if (result.items.isEmpty()) {
+                        val extra = if (result.skippedAndroidAppCount > 0) {
+                            " (${result.skippedAndroidAppCount} Android app entries skipped)."
+                        } else {
+                            "."
+                        }
+                        onEmitMessage("No valid web password entries found in CSV$extra")
                     } else {
-                        _csvPreviewItems.value = items
+                        _csvPreviewItems.value = result.items
+                        val parts = mutableListOf<String>()
+                        if (result.skippedAndroidAppCount > 0) {
+                            parts.add("${result.skippedAndroidAppCount} Android app")
+                        }
+                        if (result.skippedOtherCount > 0) {
+                            parts.add("${result.skippedOtherCount} invalid")
+                        }
+                        if (parts.isNotEmpty()) {
+                            onEmitMessage("Loaded ${result.items.size} logins. Skipped ${parts.joinToString(" and ")} rows.")
+                        }
                     }
                 },
                 onFailure = { onEmitMessage(it.message ?: "Invalid CSV file.") }

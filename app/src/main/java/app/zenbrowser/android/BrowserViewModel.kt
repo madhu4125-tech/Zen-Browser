@@ -511,17 +511,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
      * Bookmarks, downloaded files, and encrypted saved passwords are preserved.
      */
     fun clearAllAndExit(onFinished: () -> Unit) {
+        val prefs = preferences.value
         viewModelScope.launch {
             downloadsController.stopPolling()
             translationController.cancelAll()
             vaultController.clear()
             tabsController.closeAllIncognitoTabs()
-            tabsController.closeAllTabs()
+            if (prefs.clearTabsOnExit) {
+                tabsController.closeAllTabs()
+                withContext(Dispatchers.IO) {
+                    browserRepo.saveTabs(emptyList())
+                }
+            }
             tabsController.destroyAll()
             withContext(Dispatchers.IO) {
                 browserRepo.clearHistory()
                 browserRepo.clearSearchHistory()
-                browserRepo.saveTabs(emptyList())
+                if (prefs.clearCrashLogsOnExit) {
+                    CrashLogManager.clearAll(app)
+                }
             }
             PrivacyManager.clearIncognitoData(app) {
                 PrivacyManager.clearCookiesAndWebsiteData(app) {
@@ -529,6 +537,11 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
                 }
             }
         }
+    }
+
+    fun burnIncognitoSession() {
+        tabsController.closeAllIncognitoTabs()
+        _currentDestination.value = PrimaryDestination.HOME
     }
 
     // Preferences Setters
@@ -549,6 +562,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setVideoDetection(v: Boolean) = viewModelScope.launch { prefsRepo.setVideoDetection(v) }
     fun setRestoreTabs(v: Boolean) = viewModelScope.launch { prefsRepo.setRestoreTabs(v) }
     fun setJavascriptEnabled(v: Boolean) = viewModelScope.launch { prefsRepo.setJavascriptEnabled(v) }
+    fun setConfirmBeforeExit(v: Boolean) = viewModelScope.launch { prefsRepo.setConfirmBeforeExit(v) }
+    fun setClearTabsOnExit(v: Boolean) = viewModelScope.launch { prefsRepo.setClearTabsOnExit(v) }
+    fun setClearCrashLogsOnExit(v: Boolean) = viewModelScope.launch { prefsRepo.setClearCrashLogsOnExit(v) }
 
     // Lifecycle
     fun onAppBackgrounded() {

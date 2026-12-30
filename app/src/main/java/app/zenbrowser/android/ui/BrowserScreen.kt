@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.BookmarkBorder
@@ -32,7 +33,6 @@ import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Shield
@@ -40,9 +40,13 @@ import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GppBad
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.AlertDialog
@@ -111,6 +115,10 @@ fun BrowserScreen(
     var autofillMatches by remember { mutableStateOf<List<PasswordMeta>>(emptyList()) }
     var pageAutofillMatches by remember(tab.id) { mutableStateOf<List<PasswordMeta>>(emptyList()) }
     var dismissedAutofillDomain by remember(tab.id) { mutableStateOf<String?>(null) }
+    var showFindBar by remember(tab.id) { mutableStateOf(false) }
+    var findQuery by remember(tab.id) { mutableStateOf("") }
+    var findActiveIndex by remember(tab.id) { mutableStateOf(0) }
+    var findTotalMatches by remember(tab.id) { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
     val searchEngineName = SearchEngine.fromName(preferences.searchEngine).displayName
 
@@ -254,12 +262,25 @@ fun BrowserScreen(
                             }
                         }
 
+                        if (tab.isIncognito) {
+                            IconButton(
+                                onClick = { viewModel.burnIncognitoSession() },
+                                modifier = Modifier.testTag("browser_burn_incognito_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = "Burn private session",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+
                         IconButton(
                             onClick = onOpenReader,
                             modifier = Modifier.testTag("browser_reader_button")
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.MenuBook,
+                                imageVector = Icons.AutoMirrored.Outlined.MenuBook,
                                 contentDescription = "Reading mode",
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
@@ -295,6 +316,16 @@ fun BrowserScreen(
                                         }
                                     )
                                 }
+                                DropdownMenuItem(
+                                    text = { Text("Find in page") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Search, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showOverflowMenu = false
+                                        showFindBar = true
+                                    }
+                                )
                                 DropdownMenuItem(
                                     text = { Text(if (tab.desktopMode) "Mobile site" else "Desktop site") },
                                     leadingIcon = {
@@ -387,6 +418,83 @@ fun BrowserScreen(
                         color = MaterialTheme.colorScheme.tertiary,
                         trackColor = MaterialTheme.colorScheme.surfaceContainerLow
                     )
+                }
+            }
+        }
+
+        if (showFindBar) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("browser_find_bar"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedTextField(
+                        value = findQuery,
+                        onValueChange = { query ->
+                            findQuery = query
+                            val wv = viewModel.webViewPool.getExisting(tab.id)
+                            if (wv != null) {
+                                wv.setFindListener { activeOrdinal, numberOfMatches, _ ->
+                                    findActiveIndex = if (numberOfMatches > 0) activeOrdinal + 1 else 0
+                                    findTotalMatches = numberOfMatches
+                                }
+                                if (query.isEmpty()) {
+                                    wv.clearMatches()
+                                    findActiveIndex = 0
+                                    findTotalMatches = 0
+                                } else {
+                                    wv.findAllAsync(query)
+                                }
+                            }
+                        },
+                        placeholder = { Text("Find in page", style = MaterialTheme.typography.bodySmall) },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(onSearch = {
+                            viewModel.webViewPool.getExisting(tab.id)?.findNext(true)
+                        })
+                    )
+                    if (findQuery.isNotEmpty()) {
+                        Text(
+                            text = "$findActiveIndex/$findTotalMatches",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 6.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.webViewPool.getExisting(tab.id)?.findNext(false) },
+                        enabled = findTotalMatches > 0,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = { viewModel.webViewPool.getExisting(tab.id)?.findNext(true) },
+                        enabled = findTotalMatches > 0,
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match", modifier = Modifier.size(20.dp))
+                    }
+                    IconButton(
+                        onClick = {
+                            viewModel.webViewPool.getExisting(tab.id)?.clearMatches()
+                            findQuery = ""
+                            findActiveIndex = 0
+                            findTotalMatches = 0
+                            showFindBar = false
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close find bar", modifier = Modifier.size(18.dp))
+                    }
                 }
             }
         }

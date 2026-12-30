@@ -28,7 +28,8 @@ data class ReleaseInfo(
     val apkName: String,
     val apkDownloadUrl: String,
     val apkSizeBytes: Long,
-    val sha256DownloadUrl: String
+    val sha256DownloadUrl: String,
+    val htmlUrl: String = ""
 )
 
 sealed interface UpdateCheckResult {
@@ -73,6 +74,7 @@ class GitHubUpdater(private val context: Context) {
             val json = JSONObject(body)
             val tagName = json.optString("tag_name").trim()
             val notes = json.optString("body").trim().ifEmpty { "Bug fixes and improvements." }
+            val htmlUrl = json.optString("html_url").trim()
 
             if (!VersionComparator.isNewerVersion(tagName, currentVersion)) {
                 return@withContext UpdateCheckResult.UpToDate(currentVersion)
@@ -117,7 +119,8 @@ class GitHubUpdater(private val context: Context) {
                     apkName = File(apkName).name,
                     apkDownloadUrl = apkUrl,
                     apkSizeBytes = apkSize,
-                    sha256DownloadUrl = shaUrl
+                    sha256DownloadUrl = shaUrl,
+                    htmlUrl = htmlUrl
                 )
             )
         } catch (e: Exception) {
@@ -296,6 +299,18 @@ class GitHubUpdater(private val context: Context) {
         private const val MAX_METADATA_BYTES = 1 * 1024 * 1024 // 1 MB
         private const val MAX_CHECKSUM_BYTES = 64 * 1024 // 64 KB
         private const val MAX_APK_BYTES = 200L * 1024L * 1024L // 200 MB
+
+        /** Deletes stale downloaded update APKs from cacheDir/updates to reclaim storage. */
+        fun cleanStaleUpdateApks(context: Context) {
+            runCatching {
+                val updatesDir = File(context.cacheDir, "updates")
+                if (updatesDir.exists()) {
+                    updatesDir.listFiles()?.forEach { file ->
+                        if (file.isFile) file.delete()
+                    }
+                }
+            }
+        }
 
         private val sha256HexRegex = Regex("^[0-9a-fA-F]{64}$")
 

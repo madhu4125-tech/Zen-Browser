@@ -16,7 +16,8 @@ private val Context.browserDataStore by preferencesDataStore(name = "browser_pre
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     LIGHT("Light"),
-    DARK("Dark")
+    DARK("Dark"),
+    AMOLED("AMOLED Black")
 }
 
 data class BrowserPreferences(
@@ -37,7 +38,10 @@ data class BrowserPreferences(
     val askBeforeDownload: Boolean = true,
     val videoDetectionEnabled: Boolean = true,
     val restoreTabsOnStartup: Boolean = true,
-    val javascriptEnabled: Boolean = true
+    val javascriptEnabled: Boolean = true,
+    val confirmBeforeExit: Boolean = true,
+    val clearTabsOnExit: Boolean = true,
+    val clearCrashLogsOnExit: Boolean = false
 )
 
 class PreferencesRepository(private val context: Context) {
@@ -61,6 +65,9 @@ class PreferencesRepository(private val context: Context) {
         val VIDEO_DETECTION = booleanPreferencesKey("video_detection_enabled")
         val RESTORE_TABS = booleanPreferencesKey("restore_tabs_on_startup")
         val JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
+        val CONFIRM_BEFORE_EXIT = booleanPreferencesKey("confirm_before_exit")
+        val CLEAR_TABS_ON_EXIT = booleanPreferencesKey("clear_tabs_on_exit")
+        val CLEAR_CRASH_LOGS_ON_EXIT = booleanPreferencesKey("clear_crash_logs_on_exit")
     }
 
     val preferences: Flow<BrowserPreferences> = context.browserDataStore.data.map { prefs ->
@@ -85,7 +92,10 @@ class PreferencesRepository(private val context: Context) {
             askBeforeDownload = prefs[Keys.ASK_BEFORE_DOWNLOAD] ?: true,
             videoDetectionEnabled = prefs[Keys.VIDEO_DETECTION] ?: true,
             restoreTabsOnStartup = prefs[Keys.RESTORE_TABS] ?: true,
-            javascriptEnabled = prefs[Keys.JAVASCRIPT_ENABLED] ?: true
+            javascriptEnabled = prefs[Keys.JAVASCRIPT_ENABLED] ?: true,
+            confirmBeforeExit = prefs[Keys.CONFIRM_BEFORE_EXIT] ?: true,
+            clearTabsOnExit = prefs[Keys.CLEAR_TABS_ON_EXIT] ?: true,
+            clearCrashLogsOnExit = prefs[Keys.CLEAR_CRASH_LOGS_ON_EXIT] ?: false
         )
     }
 
@@ -163,5 +173,17 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setJavascriptEnabled(enabled: Boolean) {
         context.browserDataStore.edit { it[Keys.JAVASCRIPT_ENABLED] = enabled }
+    }
+
+    suspend fun setConfirmBeforeExit(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.CONFIRM_BEFORE_EXIT] = enabled }
+    }
+
+    suspend fun setClearTabsOnExit(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.CLEAR_TABS_ON_EXIT] = enabled }
+    }
+
+    suspend fun setClearCrashLogsOnExit(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.CLEAR_CRASH_LOGS_ON_EXIT] = enabled }
     }
 }

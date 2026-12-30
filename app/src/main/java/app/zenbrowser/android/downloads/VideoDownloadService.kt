@@ -217,6 +217,10 @@ class VideoDownloadService : Service() {
             .setSmallIcon(android.R.drawable.stat_notify_error)
             .setContentTitle("YouTube download failed")
             .setContentText(message?.takeIf { it.isNotBlank() } ?: "Something went wrong.")
+            .setStyle(
+                NotificationCompat.BigTextStyle()
+                    .bigText(message?.takeIf { it.isNotBlank() } ?: "Something went wrong.")
+            )
             .setAutoCancel(true)
         launcherPendingIntent()?.let { builder.setContentIntent(it) }
         notificationManager.notify(doneNotificationId.getAndIncrement(), builder.build())

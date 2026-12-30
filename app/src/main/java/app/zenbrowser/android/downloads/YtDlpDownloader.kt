@@ -11,6 +11,7 @@ import app.zenbrowser.android.data.BrowserRepository
 import app.zenbrowser.android.data.DownloadEntity
 import app.zenbrowser.android.data.DownloadKind
 import app.zenbrowser.android.data.DownloadStatus
+import app.zenbrowser.android.diagnostics.CrashLogManager
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -112,7 +113,8 @@ class YtDlpDownloader(
             if (title.isNullOrBlank()) null else title
         } catch (e: CancellationException) {
             throw e
-        } catch (_: Throwable) {
+        } catch (t: Throwable) {
+            runCatching { CrashLogManager.logNonFatal(appContext, "yt-dlp title lookup", t) }
             null
         }
     }
@@ -139,11 +141,8 @@ class YtDlpDownloader(
         var trackedRowId = -1L
 
         try {
-            ensureReady()
-
-            val dir = File(appContext.cacheDir, "ytdlp/${System.nanoTime()}").also { it.mkdirs() }
-            workDir = dir
-
+            // Record the download first so it is visible immediately and any later failure
+            // (including the engine failing to start) is attached to this row with its message.
             val initial = DownloadEntity(
                 systemDownloadId = 0L,
                 filename = FileDownloadManager.sanitizeFilename(video.filename, DownloadKind.VIDEO),
@@ -159,6 +158,10 @@ class YtDlpDownloader(
             trackedRowId = rowId
             activeProcesses[rowId] = processIdFor(rowId)
             onStarted?.invoke(rowId)
+
+            ensureReady()
+            val dir = File(appContext.cacheDir, "ytdlp/${System.nanoTime()}").also { it.mkdirs() }
+            workDir = dir
 
             var lastEmit = 0L
             val onProgressLine: (Float, String) -> Unit = { percent, line ->
@@ -242,6 +245,7 @@ class YtDlpDownloader(
                 }
                 return@withContext Result.failure(DownloadCancelledException())
             }
+            runCatching { CrashLogManager.logNonFatal(appContext, "yt-dlp download", t) }
             val message = friendlyError(t)
             entity?.let {
                 runCatching {
@@ -336,10 +340,13 @@ class YtDlpDownloader(
     }
 
     private fun friendlyError(t: Throwable): String {
-        val raw = t.message.orEmpty()
+        // Walk the cause chain so a wrapped library error still yields a useful message.
+        val chain = generateSequence(t) { it.cause }.take(5).toList()
+        val raw = chain.firstNotNullOfOrNull { it.message?.takeIf { m -> m.isNotBlank() } }.orEmpty()
         val line = raw.lineSequence().firstOrNull { it.contains("ERROR", ignoreCase = true) }
             ?: raw.lineSequence().firstOrNull { it.isNotBlank() }
-            ?: "Video download failed."
-        return line.removePrefix("ERROR:").trim().take(200).ifBlank { "Video download failed." }
+        val text = line?.removePrefix("ERROR:")?.trim().orEmpty()
+        // Never show a bare "failed": name the exception type when there is no message.
+        return text.ifBlank { "Failed: ${t.javaClass.simpleName}" }.take(300)
     }
 }

@@ -74,6 +74,21 @@ object CrashLogManager {
         }
     }
 
+    /**
+     * Records a handled (non-crash) failure, e.g. a yt-dlp error, in the same local log list
+     * shown on the Crash logs screen. URLs and emails are redacted; nothing is uploaded.
+     */
+    fun logNonFatal(context: Context, label: String, throwable: Throwable) {
+        writeCrashToDir(
+            dir = File(context.applicationContext.filesDir, DIR_NAME),
+            threadName = label,
+            throwable = throwable,
+            appVersion = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+            deviceInfo = "${Build.MANUFACTURER} ${Build.MODEL}",
+            androidInfo = "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})"
+        )
+    }
+
     internal fun writeCrashToDir(
         dir: File,
         threadName: String,

@@ -266,6 +266,21 @@ class TabManager(
         }
     }
 
+    /**
+     * Keeps exactly one extractor-based entry (the YouTube page the tab is currently on).
+     * Pass null when the tab is no longer on a supported video page so a stale entry from a
+     * previous video disappears. Direct-file detections are left untouched.
+     */
+    fun syncPlatformVideo(tabId: String, video: DetectedVideo?) {
+        updateTab(tabId, persistAfter = false) { tab ->
+            val direct = tab.detectedVideos.filterNot { it.requiresExtractor }
+            val next = if (video == null) direct else (listOf(video) + direct).take(12)
+            val unchanged = next.size == tab.detectedVideos.size &&
+                next.zip(tab.detectedVideos).all { (a, b) -> a.url == b.url }
+            if (unchanged) tab else tab.copy(detectedVideos = next)
+        }
+    }
+
     private fun persist() {
         val activeId = _activeTabId.value
         val entities = _tabs.value.mapIndexed { index, tab ->

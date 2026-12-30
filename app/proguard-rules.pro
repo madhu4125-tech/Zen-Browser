@@ -27,3 +27,10 @@
 # Preserve source line numbers for readable crash diagnostics
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+
+# yt-dlp wrapper (youtubedl-android): keeps its JSON models and process helpers intact under R8
+-keep class com.yausername.** { *; }
+-keep class com.fasterxml.jackson.** { *; }
+-dontwarn com.fasterxml.jackson.**
+-dontwarn org.apache.commons.compress.**
+-dontwarn org.apache.commons.io.**

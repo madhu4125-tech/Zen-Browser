@@ -313,7 +313,7 @@ jobs:
 
           ### Known Limitations
           - On-device translation downloads language models and ML Kit diagnostics make network requests to Google services.
-          - Video downloading supports direct formats (MP4, WebM, 3GP, M4V, MOV) and unencrypted HLS playlists. Encrypted HLS (#EXT-X-KEY), blob URLs, and DRM streams are not bypassed.
+          - Video downloading supports YouTube video links (bundled yt-dlp, may need an engine update when YouTube changes), direct formats (MP4, WebM, 3GP, M4V, MOV) and unencrypted HLS playlists. Encrypted HLS (#EXT-X-KEY), blob URLs, and DRM streams are not bypassed.
           - Safe Browsing checks and your selected search engine make network requests outside local tracker blocking.
 
           ### Installation

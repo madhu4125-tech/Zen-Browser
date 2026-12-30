@@ -16,7 +16,7 @@ A native Kotlin + Jetpack Compose Android browser (`app.zenbrowser.android`) bui
 - **Privacy & Tracker Blocking:** Blocks third-party cookies while keeping first-party sessions working. Loads an expanded local tracker domain list (`app/src/main/assets/tracker_domains.txt`) asynchronously off the main thread using strict label-boundary hostname matching, WebView Safe Browsing, release remote-debugging lock, and strict SSL certificate rejection.
 - **Web Uploads, Fullscreen Video & Permissions:** Supports `<input type="file">` via system pickers (zero broad storage permissions) and fullscreen HTML5 video playback (`onShowCustomView`/`onHideCustomView`). Web permission requests (camera/microphone/DRM) are denied by default.
 - **Automatic On-Device Translation & Reading Mode:** Uses Google ML Kit Language Identification & Translation with an origin-validated `WebViewCompat.addWebMessageListener` bridge (no `@JavascriptInterface`) and per-tab translation jobs. Reading Mode offers adjustable serif typography, line spacing, warm sepia paper toggle, and integrated translation.
-- **Unified Download Manager & HLS Video Downloader:** Uses Android `DownloadManager` with `Cookie` (disabled for private tabs) and `Referer` header forwarding, scoped storage `Downloads/` integration, and strict `content://` URI enforcement when opening or sharing files (never falls back to `file://`). Direct videos (MP4, WebM, 3GP, M4V, MOV) download directly; unencrypted HLS (`.m3u8`) playlists are downloaded segment-by-segment and merged locally (up to 1000 segments / 500 MB), while encrypted HLS (`#EXT-X-KEY`), `blob:` URLs, and DRM streams are refused.
+- **Unified Download Manager & HLS Video Downloader:** Uses Android `DownloadManager` with `Cookie` (disabled for private tabs) and `Referer` header forwarding, scoped storage `Downloads/` integration, and strict `content://` URI enforcement when opening or sharing files (never falls back to `file://`). YouTube video pages are resolved on-device with a bundled yt-dlp engine (quality choice or MP3 audio, saved to `Downloads/` and listed in the Downloads screen). Direct videos (MP4, WebM, 3GP, M4V, MOV) download directly; unencrypted HLS (`.m3u8`) playlists are downloaded segment-by-segment and merged locally (up to 1000 segments / 500 MB), while encrypted HLS (`#EXT-X-KEY`), `blob:` URLs, and DRM streams are refused.
 - **Hardware-Backed Biometric Password Vault:** Uses a Keystore-protected AES-256-GCM key (`setUserAuthenticationRequired(true)`, `setInvalidatedByBiometricEnrollment(true)`, StrongBox when available) and `BIOMETRIC_STRONG` with `BiometricPrompt.CryptoObject` on every reveal, copy, autofill, save, import, or export. Enforces duplicate `(origin, username)` checks, preserves `createdAt` on updates, derives `origin` from sanitized URLs during backup restore, and restricts `AutofillService` `webDomain` handling to an allowlist of known browsers. Includes an RFC-4180 **Chrome CSV importer** with duplicate preview and 10 MB safety limit.
 - **Local Crash Logs:** Uncaught exceptions are saved strictly on-device (up to 20 reports) and are never uploaded automatically. URLs and email addresses found in exception messages or stack traces are redacted before writing or sharing.
 
@@ -76,7 +76,7 @@ app/src/main/
     controllers/                     # TabsController, TranslationController, DownloadsController, VaultController
     data/                            # Room entities, DAOs, BrowserDatabase (exportSchema=true), DataStore
     diagnostics/                     # CrashLogManager (URL/email redaction)
-    downloads/                       # FileDownloadManager, HlsDownloader, VideoDetector, VideoDownloadManager
+    downloads/                       # FileDownloadManager, HlsDownloader, YtDlpDownloader, VideoDetector, PlatformVideoSupport, VideoDownloadManager
     passwords/                       # EncryptionManager, BiometricAuthManager, PasswordRepository, ChromeCsvImporter, BrowserAutofillService, AutofillAuthActivity
     privacy/                         # TrackerBlocker, PrivacyManager
     translation/                     # TranslationManager, TranslationBridge (WebMessageListener), PageTranslator
@@ -88,7 +88,7 @@ app/src/main/
 ## Known Limitations
 
 - **On-device Translation:** Cross-origin `<iframe>` elements, `<canvas>` rendering, text embedded in images, and certain dynamic apps cannot be translated automatically.
-- **HLS & Video Downloader:** Only direct files (`MP4`, `WebM`, `3GP`, `M4V`, `MOV`) and unencrypted `M3U8` playlists are supported. Encrypted HLS (`#EXT-X-KEY`), `blob:` URLs, DRM-protected streams, and paywalls are never bypassed.
+- **HLS & Video Downloader:** YouTube single-video links (via yt-dlp; may break when YouTube changes, the engine updates itself once and retries), direct files (`MP4`, `WebM`, `3GP`, `M4V`, `MOV`) and unencrypted `M3U8` playlists are supported. Only download content you own or are authorized to save. Encrypted HLS (`#EXT-X-KEY`), `blob:` URLs, DRM-protected streams, and paywalls are never bypassed.
 - **Vault Biometric Invalidation:** Because `setInvalidatedByBiometricEnrollment(true)` is enabled, adding or removing a biometric credential in Android Settings invalidates the Keystore key. Keep an encrypted backup passphrase file in a safe place.
 - **Clipboard Clearing:** Background clipboard clearing is best-effort due to Android OS restrictions; copied passwords are marked `IS_SENSITIVE` on Android 13+.
 - **Chrome CSV Import:** Exported Chrome CSV files are plaintext. Delete the exported CSV immediately after importing into the vault.
@@ -114,3 +114,4 @@ Unit tests cover:
 - `DatabaseMigrationTest`: Room schema export verification scaffold.
 - `ChromeCsvImporterTest`: RFC-4180 quoted fields, duplicate detection, and buffer clearing.
 - `EncryptionAndVideoTest`: PBKDF2 backup envelope, password generator, direct/blob/DRM/HLS video filtering.
+- `PlatformVideoSupportTest`: YouTube URL canonicalization and rejection rules, yt-dlp progress-size parsing, quality presets.

@@ -21,7 +21,8 @@ sealed interface VideoInspectResult {
  */
 class VideoDownloadManager(
     private val fileDownloadManager: FileDownloadManager,
-    private val hlsDownloader: HlsDownloader? = null
+    private val hlsDownloader: HlsDownloader? = null,
+    private val platformDownloader: YtDlpDownloader? = null
 ) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(10, TimeUnit.SECONDS)
@@ -42,8 +43,28 @@ class VideoDownloadManager(
                 "Please enter a valid http:// or https:// video URL."
             )
 
+        // Pages such as YouTube have no direct media URL; they are resolved by the yt-dlp extractor.
+        VideoDetector.detectPlatformPage(safeUrl)?.let { platformPage ->
+            if (platformDownloader == null) {
+                return@withContext VideoInspectResult.Unsupported(
+                    "Site extraction is not available in this build."
+                )
+            }
+            val title = platformDownloader.fetchTitle(platformPage.url)
+            val named = VideoDetector.detectPlatformPage(platformPage.url, title) ?: platformPage
+            return@withContext VideoInspectResult.Supported(
+                named.copy(
+                    note = if (title == null) {
+                        "Title could not be read now; the file will be named when the download starts. ${platformPage.note}"
+                    } else {
+                        platformPage.note
+                    }
+                )
+            )
+        }
+
         val quickMatch = VideoDetector.detect(safeUrl)
-        val userAgent = "Mozilla/5.0 (Android) ZenBrowser/1.2.0"
+        val userAgent = "Mozilla/5.0 (Android) ZenBrowser/${app.zenbrowser.android.BuildConfig.VERSION_NAME}"
         val headRequest = Request.Builder()
             .url(safeUrl)
             .head()
@@ -101,7 +122,7 @@ class VideoDownloadManager(
 
         if (inspected == null) {
             VideoInspectResult.Unsupported(
-                "No supported direct video stream found (MP4, WebM, 3GP, M4V, MOV, or unencrypted M3U8). DRM-protected or embedded web pages cannot be downloaded."
+                "No supported video found. Supported: YouTube video links, direct MP4/WebM/3GP/M4V/MOV files, and unencrypted M3U8 streams. DRM-protected or embedded web pages cannot be downloaded."
             )
         } else {
             VideoInspectResult.Supported(inspected)
@@ -120,6 +141,11 @@ class VideoDownloadManager(
         referer: String? = null,
         includeCookies: Boolean = true
     ): Result<DownloadEntity> {
+        if (video.requiresExtractor) {
+            val downloader = platformDownloader
+                ?: return Result.failure(IllegalStateException("Site extraction is not available in this build."))
+            return downloader.download(video)
+        }
         if (video.isStreamPlaylist && hlsDownloader != null) {
             return hlsDownloader.downloadHlsStream(
                 playlistUrl = video.url,

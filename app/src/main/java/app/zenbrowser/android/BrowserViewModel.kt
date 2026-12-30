@@ -25,6 +25,7 @@ import app.zenbrowser.android.data.ThemeMode
 import app.zenbrowser.android.diagnostics.CrashLogEntry
 import app.zenbrowser.android.diagnostics.CrashLogManager
 import app.zenbrowser.android.downloads.DetectedVideo
+import app.zenbrowser.android.downloads.VideoDownloadService
 import app.zenbrowser.android.downloads.VideoInspectResult
 import app.zenbrowser.android.passwords.DuplicateAction
 import app.zenbrowser.android.passwords.ParsedChromeCredential
@@ -182,7 +183,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         videoDownloadManager = app.videoDownloadManager,
         tabManager = tabsController.tabManager,
         preferencesProvider = { preferences.value },
-        onEmitMessage = ::emitMessage
+        onEmitMessage = ::emitMessage,
+        platformDownloadLauncher = { video -> VideoDownloadService.start(app, video) }
     )
 
     val vaultController: VaultController = VaultController(

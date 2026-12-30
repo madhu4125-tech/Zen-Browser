@@ -115,8 +115,9 @@ class DownloadsController(
         val active = tabManager.activeTab
         val referer = active?.url?.takeIf { it.isNotBlank() }
         val includeCookies = active?.isIncognito != true
-        if (video.requiresExtractor && platformDownloadLauncher != null) {
-            val started = runCatching { platformDownloadLauncher.invoke(video) }.isSuccess
+        val launcher = platformDownloadLauncher
+        if (video.requiresExtractor && launcher != null) {
+            val started = runCatching { launcher(video) }.isSuccess
             onEmitMessage(
                 if (started) {
                     "${video.quality.label} download started. Use the notification to cancel."

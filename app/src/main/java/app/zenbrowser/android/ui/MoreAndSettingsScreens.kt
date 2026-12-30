@@ -39,6 +39,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -48,8 +49,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +70,11 @@ import app.zenbrowser.android.data.BookmarkEntity
 import app.zenbrowser.android.data.BrowserPreferences
 import app.zenbrowser.android.data.HistoryEntity
 import app.zenbrowser.android.data.ThemeMode
+import app.zenbrowser.android.downloads.FileDownloadManager
+import app.zenbrowser.android.updater.GitHubUpdater
+import app.zenbrowser.android.updater.ReleaseInfo
+import app.zenbrowser.android.updater.UpdateCheckResult
+import kotlinx.coroutines.launch
 
 @Composable
 fun MoreScreen(
@@ -672,9 +680,18 @@ fun AboutScreen(
     wordmark: String,
     crashLogCount: Int = 0,
     onOpenCrashLogs: () -> Unit = {},
+    onMessage: (String) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val updater = remember(context) { GitHubUpdater(context.applicationContext) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
+    var isDownloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableFloatStateOf(0f) }
+    var availableRelease by remember { mutableStateOf<ReleaseInfo?>(null) }
+
     SubScreenScaffold(title = "About", onBack = onBack, modifier = modifier) {
         LazyColumn(
             contentPadding = PaddingValues(20.dp),
@@ -684,10 +701,61 @@ fun AboutScreen(
                 EditorialCard {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(wordmark, style = MaterialTheme.typography.displaySmall)
-                        Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            "Version ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                         Text("Engine: Android System WebView", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Storage: Local Room & DataStore only", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Distribution: GitHub Releases APK", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            item {
+                EditorialCard {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SectionEyebrow("Updates")
+                        Text(
+                            "Checks GitHub Releases (${AppConfig.GITHUB_REPO}) only when you tap below. Updates are verified with SHA-256 and signing certificate checks before installing.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (isDownloadingUpdate) {
+                            LinearProgressIndicator(
+                                progress = { downloadProgress },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Text(
+                                "Downloading update… ${(downloadProgress * 100).toInt()}%",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Button(
+                                enabled = !isCheckingUpdate,
+                                modifier = Modifier.testTag("about_check_updates"),
+                                onClick = {
+                                    isCheckingUpdate = true
+                                    scope.launch {
+                                        when (val result = updater.checkForUpdate()) {
+                                            is UpdateCheckResult.UpdateAvailable -> {
+                                                availableRelease = result.release
+                                            }
+                                            is UpdateCheckResult.UpToDate -> {
+                                                onMessage("You're up to date (v${result.currentVersion}).")
+                                            }
+                                            is UpdateCheckResult.Error -> {
+                                                onMessage(result.message)
+                                            }
+                                        }
+                                        isCheckingUpdate = false
+                                    }
+                                }
+                            ) {
+                                Text(if (isCheckingUpdate) "Checking…" else "Check for Updates")
+                            }
+                        }
                     }
                 }
             }
@@ -719,6 +787,64 @@ fun AboutScreen(
                 }
             }
         }
+    }
+
+    availableRelease?.let { release ->
+        AlertDialog(
+            onDismissRequest = { availableRelease = null },
+            title = { Text("Update available: ${release.tagName}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (release.apkSizeBytes > 0L) {
+                        Text(
+                            "Size: ${FileDownloadManager.formatBytes(release.apkSizeBytes)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        release.notes.take(1200),
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        availableRelease = null
+                        if (!updater.canInstallPackages()) {
+                            onMessage("Allow 'Install unknown apps' for $wordmark, then tap Check for Updates again.")
+                            runCatching { context.startActivity(updater.createUnknownAppsSettingsIntent()) }
+                        } else {
+                            isDownloadingUpdate = true
+                            downloadProgress = 0f
+                            scope.launch {
+                                updater.downloadAndVerifyApk(release) { p ->
+                                    downloadProgress = p
+                                }.onSuccess { apk ->
+                                    isDownloadingUpdate = false
+                                    runCatching {
+                                        context.startActivity(updater.createInstallApkIntent(apk))
+                                    }.onFailure {
+                                        onMessage("Could not launch Android installer.")
+                                    }
+                                }.onFailure { err ->
+                                    isDownloadingUpdate = false
+                                    onMessage(err.message ?: "Update failed.")
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text("Download & Install")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableRelease = null }) {
+                    Text("Later")
+                }
+            }
+        )
     }
 }
 

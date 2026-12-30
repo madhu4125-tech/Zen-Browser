@@ -34,4 +34,5 @@ object AppConfig {
     const val MAX_FAVORITE_SHORTCUTS = 8
     const val MAX_RECENT_PAGES = 6
     const val CLIPBOARD_CLEAR_SECONDS_DEFAULT = 30
+    const val GITHUB_REPO = "madhu4125-tech/Zen-Browser"
 }

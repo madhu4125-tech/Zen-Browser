@@ -369,6 +369,7 @@ class MainActivity : FragmentActivity() {
                                     wordmark = preferences.wordmark,
                                     crashLogCount = crashLogs.size,
                                     onOpenCrashLogs = { viewModel.openSecondary(SecondaryScreen.CRASH_LOGS) },
+                                    onMessage = viewModel::emitMessage,
                                     onBack = { viewModel.navigateBack() }
                                 )
 

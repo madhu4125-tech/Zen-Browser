@@ -505,6 +505,32 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
     }
 
+    /**
+     * Clears all browsing data (history, search history, cookies, site storage, cache,
+     * incognito profile, and all open tabs) and locks in-memory vault state before exiting.
+     * Bookmarks, downloaded files, and encrypted saved passwords are preserved.
+     */
+    fun clearAllAndExit(onFinished: () -> Unit) {
+        viewModelScope.launch {
+            downloadsController.stopPolling()
+            translationController.cancelAll()
+            vaultController.clear()
+            tabsController.closeAllIncognitoTabs()
+            tabsController.closeAllTabs()
+            tabsController.destroyAll()
+            withContext(Dispatchers.IO) {
+                browserRepo.clearHistory()
+                browserRepo.clearSearchHistory()
+                browserRepo.saveTabs(emptyList())
+            }
+            PrivacyManager.clearIncognitoData(app) {
+                PrivacyManager.clearCookiesAndWebsiteData(app) {
+                    onFinished()
+                }
+            }
+        }
+    }
+
     // Preferences Setters
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { prefsRepo.setThemeMode(mode) }
     fun setWordmark(wordmark: String) = viewModelScope.launch { prefsRepo.setWordmark(wordmark) }

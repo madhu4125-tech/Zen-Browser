@@ -109,6 +109,7 @@ class MainActivity : FragmentActivity() {
 
             var customFullscreenView by remember { mutableStateOf<View?>(null) }
             var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
+            var showExitDialog by remember { mutableStateOf(false) }
 
             val exitFullscreen: () -> Unit = remember {
                 {
@@ -465,8 +466,42 @@ class MainActivity : FragmentActivity() {
                                 tabCount = totalTabCount,
                                 activeDownloadCount = activeDownloadCount,
                                 onSelect = viewModel::navigatePrimary,
+                                onExit = { showExitDialog = true },
                                 modifier = Modifier.align(Alignment.BottomCenter)
                             )
+
+                            if (showExitDialog) {
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = { showExitDialog = false },
+                                    title = { androidx.compose.material3.Text("Clear everything & exit?") },
+                                    text = {
+                                        androidx.compose.material3.Text(
+                                            "This clears browsing history, search history, cookies, site storage, cache, and closes all open tabs before exiting. Bookmarks, downloads, and saved passwords are kept."
+                                        )
+                                    },
+                                    confirmButton = {
+                                        androidx.compose.material3.Button(
+                                            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                                containerColor = MaterialTheme.colorScheme.error,
+                                                contentColor = MaterialTheme.colorScheme.onError
+                                            ),
+                                            onClick = {
+                                                showExitDialog = false
+                                                viewModel.clearAllAndExit { finishAndRemoveTask() }
+                                            }
+                                        ) {
+                                            androidx.compose.material3.Text("Clear & Exit")
+                                        }
+                                    },
+                                    dismissButton = {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = { showExitDialog = false }
+                                        ) {
+                                            androidx.compose.material3.Text("Cancel")
+                                        }
+                                    }
+                                )
+                            }
                         }
 
                         // Fullscreen HTML5 video / custom view overlay

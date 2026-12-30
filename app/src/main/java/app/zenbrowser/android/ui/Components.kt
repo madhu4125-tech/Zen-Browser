@@ -32,6 +32,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.Icon
@@ -59,6 +60,7 @@ fun FloatingBottomNavBar(
     tabCount: Int,
     activeDownloadCount: Int,
     onSelect: (PrimaryDestination) -> Unit,
+    onExit: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Box(
@@ -81,7 +83,7 @@ fun FloatingBottomNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -127,6 +129,17 @@ fun FloatingBottomNavBar(
                     tag = "nav_more",
                     onClick = { onSelect(PrimaryDestination.MORE) }
                 )
+                if (onExit != null) {
+                    NavItem(
+                        label = "Exit",
+                        selected = false,
+                        icon = Icons.Rounded.PowerSettingsNew,
+                        selectedIcon = Icons.Rounded.PowerSettingsNew,
+                        tag = "nav_exit",
+                        tintOverride = MaterialTheme.colorScheme.error,
+                        onClick = onExit
+                    )
+                }
             }
         }
     }
@@ -140,6 +153,7 @@ private fun NavItem(
     selectedIcon: ImageVector,
     badgeText: String? = null,
     tag: String,
+    tintOverride: androidx.compose.ui.graphics.Color? = null,
     onClick: () -> Unit
 ) {
     val bgColor by animateColorAsState(
@@ -148,7 +162,11 @@ private fun NavItem(
         label = "nav_bg"
     )
     val contentColor by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        targetValue = when {
+            tintOverride != null -> tintOverride
+            selected -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        },
         animationSpec = spring(stiffness = 500f),
         label = "nav_fg"
     )
@@ -163,7 +181,7 @@ private fun NavItem(
                 indication = ripple(bounded = true),
                 onClick = onClick
             )
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 9.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

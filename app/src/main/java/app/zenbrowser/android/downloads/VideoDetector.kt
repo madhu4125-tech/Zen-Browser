@@ -11,7 +11,10 @@ data class DetectedVideo(
     val sourceDomain: String,
     val contentLengthBytes: Long = -1L,
     val isStreamPlaylist: Boolean = false,
-    val note: String = ""
+    val note: String = "",
+    /** True for page URLs (e.g. YouTube) that must be resolved by the yt-dlp extractor. */
+    val requiresExtractor: Boolean = false,
+    val quality: VideoQuality = VideoQuality.P720
 )
 
 /**
@@ -103,6 +106,29 @@ object VideoDetector {
         }
 
         return null
+    }
+
+    /**
+     * Recognises a single-video page on a supported platform (YouTube). These pages have no
+     * direct media URL, so the result is flagged [DetectedVideo.requiresExtractor] and is
+     * resolved later by the yt-dlp extractor. Playlists, channels and search pages are ignored.
+     */
+    fun detectPlatformPage(url: String?, title: String? = null): DetectedVideo? {
+        val canonical = PlatformVideoSupport.canonicalUrl(url) ?: return null
+        val id = PlatformVideoSupport.videoId(canonical) ?: return null
+        val displayName = title?.takeIf { it.isNotBlank() }
+            ?.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_")?.trim()?.take(80)
+            ?: "youtube_$id"
+        return DetectedVideo(
+            url = canonical,
+            filename = "$displayName.mp4",
+            formatLabel = PlatformVideoSupport.PLATFORM_LABEL,
+            mimeType = "video/mp4",
+            sourceDomain = "youtube.com",
+            requiresExtractor = true,
+            note = "Resolved with yt-dlp when you start the download. Choose a quality below. " +
+                "Only save videos you own or have permission to download."
+        )
     }
 
     fun isBlobUrl(url: String): Boolean = url.trim().startsWith("blob:", ignoreCase = true)

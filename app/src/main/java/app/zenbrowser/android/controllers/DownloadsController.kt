@@ -30,7 +30,13 @@ class DownloadsController(
     private val videoDownloadManager: VideoDownloadManager,
     private val tabManager: TabManager,
     private val preferencesProvider: () -> BrowserPreferences,
-    private val onEmitMessage: (String) -> Unit
+    private val onEmitMessage: (String) -> Unit,
+    /**
+     * Starts an extractor-based (YouTube) download in the foreground service so it survives
+     * the app going to the background and can be cancelled from its notification.
+     * When null, the download runs in-process and is tied to the ViewModel's lifetime.
+     */
+    private val platformDownloadLauncher: ((DetectedVideo) -> Unit)? = null
 ) {
     private val _pendingDownloadPrompt = MutableStateFlow<PendingDownloadPrompt?>(null)
     val pendingDownloadPrompt: StateFlow<PendingDownloadPrompt?> = _pendingDownloadPrompt.asStateFlow()
@@ -109,6 +115,20 @@ class DownloadsController(
         val active = tabManager.activeTab
         val referer = active?.url?.takeIf { it.isNotBlank() }
         val includeCookies = active?.isIncognito != true
+        if (video.requiresExtractor && platformDownloadLauncher != null) {
+            val started = runCatching { platformDownloadLauncher.invoke(video) }.isSuccess
+            onEmitMessage(
+                if (started) {
+                    "${video.quality.label} download started. Use the notification to cancel."
+                } else {
+                    "Could not start the download service. Keep the app open and try again."
+                }
+            )
+            return
+        }
+        if (video.requiresExtractor) {
+            onEmitMessage("Preparing ${video.quality.label} download. Progress is shown in Downloads.")
+        }
         scope.launch {
             val res = videoDownloadManager.startVideoDownload(
                 video = video,
@@ -118,7 +138,7 @@ class DownloadsController(
             onEmitMessage(
                 res.fold(
                     onSuccess = {
-                        if (video.isStreamPlaylist) "Saved merged video ${it.filename}"
+                        if (video.isStreamPlaylist || video.requiresExtractor) "Saved ${it.filename}"
                         else "Downloading video ${it.filename}"
                     },
                     onFailure = { it.message ?: "Video download failed." }

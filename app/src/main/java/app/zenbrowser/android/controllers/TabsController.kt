@@ -10,6 +10,7 @@ import app.zenbrowser.android.browser.TabManager
 import app.zenbrowser.android.data.BrowserPreferences
 import app.zenbrowser.android.data.BrowserRepository
 import app.zenbrowser.android.downloads.DetectedVideo
+import app.zenbrowser.android.downloads.VideoDetector
 import app.zenbrowser.android.privacy.PrivacyManager
 import app.zenbrowser.android.translation.TranslationUiState
 import kotlinx.coroutines.CoroutineScope
@@ -235,6 +236,14 @@ class TabsController(
                 canGoForward = canForward
             )
         }
+        // YouTube is a single-page app: this callback also fires when the user opens another
+        // video without a full page load, which is why detection lives here and not in onPageFinished.
+        val platformVideo = if (preferencesProvider().videoDetectionEnabled) {
+            VideoDetector.detectPlatformPage(url)
+        } else {
+            null
+        }
+        tabManager.syncPlatformVideo(tabId, platformVideo)
     }
 
     fun onFaviconChanged(tabId: String, icon: Bitmap?) {

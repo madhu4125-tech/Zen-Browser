@@ -8,6 +8,7 @@ import app.zenbrowser.android.diagnostics.CrashLogManager
 import app.zenbrowser.android.downloads.FileDownloadManager
 import app.zenbrowser.android.downloads.HlsDownloader
 import app.zenbrowser.android.downloads.VideoDownloadManager
+import app.zenbrowser.android.downloads.YtDlpDownloader
 import app.zenbrowser.android.passwords.EncryptionManager
 import app.zenbrowser.android.passwords.PasswordRepository
 import app.zenbrowser.android.privacy.TrackerBlocker
@@ -39,6 +40,8 @@ class BrowserApplication : Application() {
         private set
     lateinit var hlsDownloader: HlsDownloader
         private set
+    lateinit var ytDlpDownloader: YtDlpDownloader
+        private set
     lateinit var videoDownloadManager: VideoDownloadManager
         private set
 
@@ -65,7 +68,9 @@ class BrowserApplication : Application() {
         translationManager = TranslationManager()
         fileDownloadManager = FileDownloadManager(this, browserRepository)
         hlsDownloader = HlsDownloader(this, browserRepository)
-        videoDownloadManager = VideoDownloadManager(fileDownloadManager, hlsDownloader)
+        // yt-dlp is initialised lazily on first use, so it adds nothing to app startup time.
+        ytDlpDownloader = YtDlpDownloader(this, browserRepository)
+        videoDownloadManager = VideoDownloadManager(fileDownloadManager, hlsDownloader, ytDlpDownloader)
     }
 
     override fun onTerminate() {

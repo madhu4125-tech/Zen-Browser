@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import app.zenbrowser.android.downloads.DetectedVideo
 import app.zenbrowser.android.downloads.FileDownloadManager
 import app.zenbrowser.android.downloads.VideoInspectResult
+import app.zenbrowser.android.downloads.VideoQuality
 
 @Composable
 fun VideoDownloaderScreen(
@@ -88,7 +91,7 @@ fun VideoDownloaderScreen(
                 verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Text(
-                    text = "Paste a direct video link to validate its format and file size before saving.",
+                    text = "Paste a YouTube link or a direct video link to check it before saving.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -96,8 +99,8 @@ fun VideoDownloaderScreen(
                 OutlinedTextField(
                     value = urlInput,
                     onValueChange = { urlInput = it },
-                    label = { Text("Direct video URL") },
-                    placeholder = { Text("https://example.org/video.mp4") },
+                    label = { Text("Video URL") },
+                    placeholder = { Text("https://youtu.be/… or https://example.org/video.mp4") },
                     singleLine = true,
                     shape = RoundedCornerShape(16.dp),
                     keyboardOptions = KeyboardOptions(
@@ -136,6 +139,7 @@ fun VideoDownloaderScreen(
                 when (inspectState) {
                     is VideoInspectResult.Supported -> {
                         val video = inspectState.video
+                        var selectedQuality by remember(video.url) { mutableStateOf(video.quality) }
                         EditorialCard {
                             Column(
                                 modifier = Modifier.padding(18.dp),
@@ -155,8 +159,14 @@ fun VideoDownloaderScreen(
                                         color = MaterialTheme.colorScheme.secondary
                                     )
                                 }
+                                if (video.requiresExtractor) {
+                                    VideoQualityChips(
+                                        selected = selectedQuality,
+                                        onSelect = { selectedQuality = it }
+                                    )
+                                }
                                 Button(
-                                    onClick = { onDownload(video) },
+                                    onClick = { onDownload(video.copy(quality = selectedQuality)) },
                                     shape = RoundedCornerShape(50),
                                     modifier = Modifier.testTag("confirm_video_download_button")
                                 ) {
@@ -208,13 +218,40 @@ fun VideoDownloaderScreen(
                             Text("Supported formats & limitations", style = MaterialTheme.typography.titleSmall)
                         }
                         Text(
-                            text = "Supports direct MP4, WebM, 3GP, M4V, MOV, and unencrypted HLS (M3U8) playlists (segments are downloaded and merged into one file, up to 1000 segments / 500 MB). Encrypted HLS (#EXT-X-KEY), blob URLs, DRM-protected streams, and subscription walls are not supported and will never be bypassed. Only download content you are authorized to save.",
+                            text = "Supports YouTube video links (single videos, with a quality choice or MP3 audio), direct MP4, WebM, 3GP, M4V, MOV files, and unencrypted HLS (M3U8) playlists (up to 1000 segments / 500 MB). YouTube downloads are resolved on-device with yt-dlp and may stop working when YouTube changes; the engine updates itself and retries once. Encrypted HLS (#EXT-X-KEY), blob URLs, DRM-protected streams, and subscription walls are not supported and will never be bypassed. Only download content you own or are authorized to save.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Quality picker for extractor-based videos (YouTube). Scrolls horizontally so it fits
+ * narrow phones and the bottom sheet without wrapping.
+ */
+@Composable
+fun VideoQualityChips(
+    selected: VideoQuality,
+    onSelect: (VideoQuality) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        VideoQuality.entries.forEach { quality ->
+            FilterChip(
+                selected = quality == selected,
+                onClick = { onSelect(quality) },
+                label = { Text(quality.label) },
+                modifier = Modifier.testTag("video_quality_${quality.name.lowercase()}")
+            )
         }
     }
 }

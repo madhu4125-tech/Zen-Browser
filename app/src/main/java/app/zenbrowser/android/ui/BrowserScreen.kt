@@ -848,7 +848,7 @@ private fun DetectedVideosSheetContent(
     ) {
         Text("Detected media", style = MaterialTheme.typography.headlineMedium)
         Text(
-            text = "Only unencrypted, directly accessible video resources are listed. DRM-protected streams are never bypassed.",
+            text = "YouTube pages and unencrypted, directly accessible video files are listed. DRM-protected streams are never bypassed.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -880,8 +880,30 @@ private fun DetectedVideosSheetContent(
                             )
                         }
                     }
-                    TextButton(onClick = { onDownload(video) }) {
-                        Text("Download")
+                    if (!video.requiresExtractor) {
+                        TextButton(onClick = { onDownload(video) }) {
+                            Text("Download")
+                        }
+                    }
+                }
+                if (video.requiresExtractor) {
+                    var selectedQuality by remember(video.url) { mutableStateOf(video.quality) }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 14.dp, end = 14.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        VideoQualityChips(
+                            selected = selectedQuality,
+                            onSelect = { selectedQuality = it }
+                        )
+                        Button(
+                            onClick = { onDownload(video.copy(quality = selectedQuality)) },
+                            modifier = Modifier.testTag("sheet_platform_download_button")
+                        ) {
+                            Text(if (selectedQuality.audioOnly) "Download audio" else "Download video")
+                        }
                     }
                 }
             }

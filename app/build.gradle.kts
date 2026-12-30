@@ -18,6 +18,11 @@ android {
     versionName = providers.gradleProperty("APP_VERSION_NAME").orElse("1.0").get()
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+    // Personal build for a 64-bit ARM phone (Moto Edge 60 Fusion) only, for release and debug.
+    // The bundled yt-dlp runtime (Python + ffmpeg) ships per ABI, so a single ABI keeps the APK small.
+    // To run on an emulator, add "x86_64" here.
+    ndk { abiFilters += listOf("arm64-v8a") }
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,
@@ -43,10 +48,6 @@ android {
       isCrunchPngs = true
       isMinifyEnabled = true
       isShrinkResources = true
-      ndk {
-        // Target physical Android devices in release; debug keeps x86/x86_64 for emulators.
-        abiFilters += listOf("arm64-v8a", "armeabi-v7a")
-      }
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Uses permanent release signing when GitHub Actions secrets are provided (enables in-place updates).
       // Falls back to debugConfig for local/AI Studio builds or before signing secrets are configured.
@@ -146,6 +147,10 @@ dependencies {
   implementation(libs.mlkit.translate)
   // implementation(libs.moshi.kotlin)
   implementation(libs.okhttp)
+  // Bundled yt-dlp (+ Python and ffmpeg) used to download YouTube video pages.
+  // This noticeably increases APK size because the native runtimes are packaged per ABI.
+  implementation(libs.youtubedl.library)
+  implementation(libs.youtubedl.ffmpeg)
   // implementation(libs.play.services.location)
   // implementation(libs.retrofit)
   testImplementation(libs.androidx.compose.ui.test.junit4)

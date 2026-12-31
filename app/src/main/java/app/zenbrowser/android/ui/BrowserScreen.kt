@@ -119,6 +119,7 @@ fun BrowserScreen(
     var findQuery by remember(tab.id) { mutableStateOf("") }
     var findActiveIndex by remember(tab.id) { mutableStateOf(0) }
     var findTotalMatches by remember(tab.id) { mutableStateOf(0) }
+    var showSiteSettingsDialog by remember(tab.id) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val searchEngineName = SearchEngine.fromName(preferences.searchEngine).displayName
 
@@ -326,6 +327,28 @@ fun BrowserScreen(
                                         showFindBar = true
                                     }
                                 )
+                                if (!tab.isBlank && tab.domain.isNotBlank()) {
+                                    DropdownMenuItem(
+                                        text = { Text("Site settings") },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.Shield, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            showSiteSettingsDialog = true
+                                        }
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("View page source") },
+                                        leadingIcon = {
+                                            Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+                                        },
+                                        onClick = {
+                                            showOverflowMenu = false
+                                            viewModel.viewPageSourceForActiveTab()
+                                        }
+                                    )
+                                }
                                 DropdownMenuItem(
                                     text = { Text(if (tab.desktopMode) "Mobile site" else "Desktop site") },
                                     leadingIcon = {
@@ -793,6 +816,94 @@ fun BrowserScreen(
                 }
             )
         }
+    }
+
+    if (showSiteSettingsDialog && tab.domain.isNotBlank()) {
+        val currentOverride = preferences.siteOverrideFor(tab.domain)
+        var trackerBlocked by remember(tab.domain, currentOverride, preferences.trackerBlockingEnabled) {
+            mutableStateOf(currentOverride?.trackerBlocking ?: preferences.trackerBlockingEnabled)
+        }
+        var jsEnabled by remember(tab.domain, currentOverride, preferences.javascriptEnabled) {
+            mutableStateOf(currentOverride?.javascript ?: preferences.javascriptEnabled)
+        }
+        var block3pCookies by remember(tab.domain, currentOverride, preferences.blockThirdPartyCookies) {
+            mutableStateOf(currentOverride?.blockThirdPartyCookies ?: preferences.blockThirdPartyCookies)
+        }
+        var desktopSite by remember(tab.domain, currentOverride, tab.desktopMode) {
+            mutableStateOf(currentOverride?.desktopMode ?: tab.desktopMode)
+        }
+
+        AlertDialog(
+            onDismissRequest = { showSiteSettingsDialog = false },
+            title = { Text("Site settings · ${tab.domain}", style = MaterialTheme.typography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { trackerBlocked = !trackerBlocked },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Block trackers", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.Switch(checked = trackerBlocked, onCheckedChange = { trackerBlocked = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { jsEnabled = !jsEnabled },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("JavaScript", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.Switch(checked = jsEnabled, onCheckedChange = { jsEnabled = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { block3pCookies = !block3pCookies },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Block 3P cookies", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.Switch(checked = block3pCookies, onCheckedChange = { block3pCookies = it })
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { desktopSite = !desktopSite },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Desktop site", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.Switch(checked = desktopSite, onCheckedChange = { desktopSite = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSiteSettingsDialog = false
+                        viewModel.setSiteOverride(
+                            tab.domain,
+                            app.zenbrowser.android.data.SitePrivacyOverride(
+                                trackerBlocking = if (trackerBlocked != preferences.trackerBlockingEnabled) trackerBlocked else null,
+                                javascript = if (jsEnabled != preferences.javascriptEnabled) jsEnabled else null,
+                                blockThirdPartyCookies = if (block3pCookies != preferences.blockThirdPartyCookies) block3pCookies else null,
+                                desktopMode = if (desktopSite != tab.desktopMode) desktopSite else null
+                            )
+                        )
+                    }
+                ) {
+                    Text("Save & Reload")
+                }
+            },
+            dismissButton = {
+                Row {
+                    if (currentOverride != null) {
+                        TextButton(
+                            onClick = {
+                                showSiteSettingsDialog = false
+                                viewModel.removeSiteOverride(tab.domain)
+                            }
+                        ) {
+                            Text("Reset", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = { showSiteSettingsDialog = false }) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
     }
 
     if (showAutofillDialog && autofillMatches.isNotEmpty()) {

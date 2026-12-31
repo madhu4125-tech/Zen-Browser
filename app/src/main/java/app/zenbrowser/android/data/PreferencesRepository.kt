@@ -41,8 +41,104 @@ data class BrowserPreferences(
     val javascriptEnabled: Boolean = true,
     val confirmBeforeExit: Boolean = true,
     val clearTabsOnExit: Boolean = true,
-    val clearCrashLogsOnExit: Boolean = false
-)
+    val clearCrashLogsOnExit: Boolean = false,
+    val httpsOnlyMode: Boolean = false,
+    val sendGpcAndDnt: Boolean = true,
+    val siteOverridesJson: String = "{}"
+) {
+    fun siteOverrideFor(domain: String): SitePrivacyOverride? =
+        SiteOverrideStore.getForDomain(siteOverridesJson, domain)
+
+    fun allSiteOverrides(): Map<String, SitePrivacyOverride> =
+        SiteOverrideStore.parseAll(siteOverridesJson)
+}
+
+data class SitePrivacyOverride(
+    val trackerBlocking: Boolean? = null,
+    val javascript: Boolean? = null,
+    val blockThirdPartyCookies: Boolean? = null,
+    val desktopMode: Boolean? = null
+) {
+    val isEmpty: Boolean
+        get() = trackerBlocking == null &&
+            javascript == null &&
+            blockThirdPartyCookies == null &&
+            desktopMode == null
+}
+
+/**
+ * Compact JSON store for per-domain privacy overrides persisted inside DataStore
+ * (no Room schema migration required).
+ */
+object SiteOverrideStore {
+    private fun normalize(domain: String): String =
+        domain.trim().trimEnd('.').removePrefix("www.").lowercase(java.util.Locale.ROOT)
+
+    fun parseAll(rawJson: String?): Map<String, SitePrivacyOverride> {
+        if (rawJson.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val root = org.json.JSONObject(rawJson)
+            val result = LinkedHashMap<String, SitePrivacyOverride>()
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val key = normalize(keys.next())
+                if (key.isEmpty()) continue
+                val obj = root.optJSONObject(key) ?: continue
+                val entry = SitePrivacyOverride(
+                    trackerBlocking = if (obj.has("tracker")) obj.optBoolean("tracker") else null,
+                    javascript = if (obj.has("js")) obj.optBoolean("js") else null,
+                    blockThirdPartyCookies = if (obj.has("cookies3p")) obj.optBoolean("cookies3p") else null,
+                    desktopMode = if (obj.has("desktop")) obj.optBoolean("desktop") else null
+                )
+                if (!entry.isEmpty) {
+                    result[key] = entry
+                }
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    fun getForDomain(rawJson: String?, domain: String): SitePrivacyOverride? {
+        val key = normalize(domain)
+        if (key.isEmpty()) return null
+        return parseAll(rawJson)[key]
+    }
+
+    fun serialize(map: Map<String, SitePrivacyOverride>): String {
+        val root = org.json.JSONObject()
+        for ((rawKey, value) in map) {
+            val key = normalize(rawKey)
+            if (key.isEmpty() || value.isEmpty) continue
+            val obj = org.json.JSONObject()
+            value.trackerBlocking?.let { obj.put("tracker", it) }
+            value.javascript?.let { obj.put("js", it) }
+            value.blockThirdPartyCookies?.let { obj.put("cookies3p", it) }
+            value.desktopMode?.let { obj.put("desktop", it) }
+            root.put(key, obj)
+        }
+        return root.toString()
+    }
+
+    fun withOverride(rawJson: String?, domain: String, override: SitePrivacyOverride): String {
+        val key = normalize(domain)
+        if (key.isEmpty()) return rawJson ?: "{}"
+        val mutable = LinkedHashMap(parseAll(rawJson))
+        if (override.isEmpty) {
+            mutable.remove(key)
+        } else {
+            mutable[key] = override
+        }
+        return serialize(mutable)
+    }
+
+    fun withoutOverride(rawJson: String?, domain: String): String {
+        val key = normalize(domain)
+        if (key.isEmpty()) return rawJson ?: "{}"
+        val mutable = LinkedHashMap(parseAll(rawJson))
+        mutable.remove(key)
+        return serialize(mutable)
+    }
+}
 
 class PreferencesRepository(private val context: Context) {
 
@@ -68,6 +164,9 @@ class PreferencesRepository(private val context: Context) {
         val CONFIRM_BEFORE_EXIT = booleanPreferencesKey("confirm_before_exit")
         val CLEAR_TABS_ON_EXIT = booleanPreferencesKey("clear_tabs_on_exit")
         val CLEAR_CRASH_LOGS_ON_EXIT = booleanPreferencesKey("clear_crash_logs_on_exit")
+        val HTTPS_ONLY_MODE = booleanPreferencesKey("https_only_mode")
+        val SEND_GPC_AND_DNT = booleanPreferencesKey("send_gpc_and_dnt")
+        val SITE_OVERRIDES_JSON = stringPreferencesKey("site_overrides_json")
     }
 
     val preferences: Flow<BrowserPreferences> = context.browserDataStore.data.map { prefs ->
@@ -95,7 +194,10 @@ class PreferencesRepository(private val context: Context) {
             javascriptEnabled = prefs[Keys.JAVASCRIPT_ENABLED] ?: true,
             confirmBeforeExit = prefs[Keys.CONFIRM_BEFORE_EXIT] ?: true,
             clearTabsOnExit = prefs[Keys.CLEAR_TABS_ON_EXIT] ?: true,
-            clearCrashLogsOnExit = prefs[Keys.CLEAR_CRASH_LOGS_ON_EXIT] ?: false
+            clearCrashLogsOnExit = prefs[Keys.CLEAR_CRASH_LOGS_ON_EXIT] ?: false,
+            httpsOnlyMode = prefs[Keys.HTTPS_ONLY_MODE] ?: false,
+            sendGpcAndDnt = prefs[Keys.SEND_GPC_AND_DNT] ?: true,
+            siteOverridesJson = prefs[Keys.SITE_OVERRIDES_JSON] ?: "{}"
         )
     }
 
@@ -185,5 +287,32 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setClearCrashLogsOnExit(enabled: Boolean) {
         context.browserDataStore.edit { it[Keys.CLEAR_CRASH_LOGS_ON_EXIT] = enabled }
+    }
+
+    suspend fun setHttpsOnlyMode(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.HTTPS_ONLY_MODE] = enabled }
+    }
+
+    suspend fun setSendGpcAndDnt(enabled: Boolean) {
+        context.browserDataStore.edit { it[Keys.SEND_GPC_AND_DNT] = enabled }
+    }
+
+    suspend fun setSiteOverride(domain: String, override: SitePrivacyOverride) {
+        context.browserDataStore.edit { prefs ->
+            prefs[Keys.SITE_OVERRIDES_JSON] = SiteOverrideStore.withOverride(
+                prefs[Keys.SITE_OVERRIDES_JSON],
+                domain,
+                override
+            )
+        }
+    }
+
+    suspend fun removeSiteOverride(domain: String) {
+        context.browserDataStore.edit { prefs ->
+            prefs[Keys.SITE_OVERRIDES_JSON] = SiteOverrideStore.withoutOverride(
+                prefs[Keys.SITE_OVERRIDES_JSON],
+                domain
+            )
+        }
     }
 }

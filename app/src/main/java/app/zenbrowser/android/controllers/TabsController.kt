@@ -113,7 +113,10 @@ class TabsController(
                         translationState = TranslationUiState.Idle
                     )
                 }
-                webViewPool.getExisting(current.id)?.loadUrl(url)
+                val headers = PrivacyManager.privacyHeaders(preferencesProvider())
+                webViewPool.getExisting(current.id)?.let { wv ->
+                    if (headers.isNotEmpty()) wv.loadUrl(url, headers) else wv.loadUrl(url)
+                }
             }
         }
         return url

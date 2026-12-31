@@ -5,6 +5,7 @@ package app.zenbrowser.android
  */
 enum class SearchEngine(val displayName: String, val urlTemplate: String) {
     DUCKDUCKGO("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
+    DUCKDUCKGO_LITE("DuckDuckGo Lite", "https://lite.duckduckgo.com/lite/?q=%s"),
     BRAVE("Brave", "https://search.brave.com/search?q=%s"),
     STARTPAGE("Startpage", "https://www.startpage.com/sp/search?query=%s"),
     GOOGLE("Google", "https://www.google.com/search?q=%s");

@@ -62,6 +62,7 @@ enum class SecondaryScreen {
     PRIVACY,
     SETTINGS,
     VIDEO_DOWNLOADER,
+    VIEW_SOURCE,
     CRASH_LOGS,
     ABOUT
 }
@@ -562,6 +563,97 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setVideoDetection(v: Boolean) = viewModelScope.launch { prefsRepo.setVideoDetection(v) }
     fun setRestoreTabs(v: Boolean) = viewModelScope.launch { prefsRepo.setRestoreTabs(v) }
     fun setJavascriptEnabled(v: Boolean) = viewModelScope.launch { prefsRepo.setJavascriptEnabled(v) }
+    private val _pageSourceText = MutableStateFlow("")
+    val pageSourceText: StateFlow<String> = _pageSourceText.asStateFlow()
+
+    private val _pageSourceUrl = MutableStateFlow("")
+    val pageSourceUrl: StateFlow<String> = _pageSourceUrl.asStateFlow()
+
+    private val _isLoadingPageSource = MutableStateFlow(false)
+    val isLoadingPageSource: StateFlow<Boolean> = _isLoadingPageSource.asStateFlow()
+
+    fun viewPageSourceForActiveTab() {
+        val tab = tabsController.activeTab ?: return
+        val wv = webViewPool.getExisting(tab.id)
+        if (wv == null || tab.url.isBlank()) {
+            emitMessage("Open a webpage first to view its source.")
+            return
+        }
+        _pageSourceUrl.value = tab.url
+        _pageSourceText.value = ""
+        _isLoadingPageSource.value = true
+        _secondaryScreen.value = SecondaryScreen.VIEW_SOURCE
+        wv.evaluateJavascript("document.documentElement ? document.documentElement.outerHTML : ''") { raw ->
+            val decoded = runCatching {
+                org.json.JSONTokener(raw).nextValue() as? String
+            }.getOrNull().orEmpty()
+            val maxChars = 500_000
+            _pageSourceText.value = if (decoded.length > maxChars) {
+                decoded.take(maxChars) + "\n\n<!-- Truncated at 500 KB -->"
+            } else {
+                decoded
+            }
+            _isLoadingPageSource.value = false
+        }
+    }
+
+    fun copyPageSource() {
+        val source = _pageSourceText.value
+        if (source.isNotEmpty()) {
+            vaultController.copyPlainText("Page source", source.take(250_000))
+        }
+    }
+
+    fun setHttpsOnlyMode(v: Boolean) = viewModelScope.launch { prefsRepo.setHttpsOnlyMode(v) }
+    fun setSendGpcAndDnt(v: Boolean) = viewModelScope.launch { prefsRepo.setSendGpcAndDnt(v) }
+
+    fun setSiteOverride(domain: String, override: app.zenbrowser.android.data.SitePrivacyOverride) {
+        viewModelScope.launch {
+            prefsRepo.setSiteOverride(domain, override)
+            val active = tabsController.activeTab
+            if (active != null && active.domain.equals(domain.removePrefix("www."), ignoreCase = true)) {
+                webViewPool.getExisting(active.id)?.let { wv ->
+                    val updatedPrefs = preferences.value.copy(
+                        siteOverridesJson = app.zenbrowser.android.data.SiteOverrideStore.withOverride(
+                            preferences.value.siteOverridesJson,
+                            domain,
+                            override
+                        )
+                    )
+                    PrivacyManager.applyToWebView(
+                        wv,
+                        updatedPrefs,
+                        active.desktopMode,
+                        active.isIncognito,
+                        siteOverride = if (override.isEmpty) null else override
+                    )
+                    wv.reload()
+                }
+            }
+            emitMessage(if (override.isEmpty) "Reset site settings for $domain." else "Saved site settings for $domain.")
+        }
+    }
+
+    fun removeSiteOverride(domain: String) {
+        viewModelScope.launch {
+            prefsRepo.removeSiteOverride(domain)
+            val active = tabsController.activeTab
+            if (active != null && active.domain.equals(domain.removePrefix("www."), ignoreCase = true)) {
+                webViewPool.getExisting(active.id)?.let { wv ->
+                    val updatedPrefs = preferences.value.copy(
+                        siteOverridesJson = app.zenbrowser.android.data.SiteOverrideStore.withoutOverride(
+                            preferences.value.siteOverridesJson,
+                            domain
+                        )
+                    )
+                    PrivacyManager.applyToWebView(wv, updatedPrefs, active.desktopMode, active.isIncognito, siteOverride = null)
+                    wv.reload()
+                }
+            }
+            emitMessage("Removed site override for $domain.")
+        }
+    }
+
     fun setConfirmBeforeExit(v: Boolean) = viewModelScope.launch { prefsRepo.setConfirmBeforeExit(v) }
     fun setClearTabsOnExit(v: Boolean) = viewModelScope.launch { prefsRepo.setClearTabsOnExit(v) }
     fun setClearCrashLogsOnExit(v: Boolean) = viewModelScope.launch { prefsRepo.setClearCrashLogsOnExit(v) }

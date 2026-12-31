@@ -104,7 +104,14 @@ class BrowserWebViewPool(
     ): WebView {
         liveViews[tab.id]?.let { existing ->
             attachActivityContext(existing, context)
-            PrivacyManager.applyToWebView(existing, preferencesProvider(), tab.desktopMode, tab.isIncognito)
+            val prefsNow = preferencesProvider()
+            PrivacyManager.applyToWebView(
+                existing,
+                prefsNow,
+                tab.desktopMode,
+                tab.isIncognito,
+                siteOverride = prefsNow.siteOverrideFor(tab.domain)
+            )
             return existing
         }
 
@@ -120,7 +127,13 @@ class BrowserWebViewPool(
                 }
             }
             val prefs = preferencesProvider()
-            PrivacyManager.applyToWebView(this, prefs, tab.desktopMode, tab.isIncognito)
+            PrivacyManager.applyToWebView(
+                this,
+                prefs,
+                tab.desktopMode,
+                tab.isIncognito,
+                siteOverride = prefs.siteOverrideFor(tab.domain)
+            )
 
             TranslationBridge.attach(
                 this,
@@ -198,6 +211,16 @@ class BrowserWebViewPool(
                     val scheme = uri.scheme?.lowercase().orEmpty()
 
                     if (scheme == "http" || scheme == "https") {
+                        val host = uri.host?.lowercase().orEmpty()
+                        val isLocalHost = host == "localhost" || host == "127.0.0.1" || host == "::1" || host == "[::1]"
+                        if (scheme == "http" && request.isForMainFrame && !isLocalHost && preferencesProvider().httpsOnlyMode) {
+                            onError(
+                                tab.id,
+                                "Blocked insecure HTTP connection (HTTPS-only mode). Turn off HTTPS-only mode in Settings → Privacy to visit http://$host.",
+                                false
+                            )
+                            return true
+                        }
                         if (request.isForMainFrame) {
                             currentUrlRef.set(urlStr)
                         }
@@ -225,20 +248,23 @@ class BrowserWebViewPool(
                     }
                     val pageUrl = currentUrlRef.get().takeIf { it.isNotBlank() }
                     val prefsNow = preferencesProvider()
+                    val pageDomain = SearchHandler.extractDomain(pageUrl ?: reqUrl)
+                    val siteOverride = prefsNow.siteOverrideFor(pageDomain)
 
                     if (prefsNow.videoDetectionEnabled) {
                         val accept = request.requestHeaders?.get("Accept")
                         val detected = VideoDetector.detect(
                             url = reqUrl,
                             mimeType = accept?.takeIf { it.startsWith("video/") },
-                            sourceDomain = SearchHandler.extractDomain(pageUrl ?: reqUrl)
+                            sourceDomain = pageDomain
                         )
                         if (detected != null) {
                             view?.post { onVideoDetected(tab.id, detected) }
                         }
                     }
 
-                    if (prefsNow.trackerBlockingEnabled && trackerBlocker.shouldBlock(reqUrl, pageUrl)) {
+                    val blockTrackers = siteOverride?.trackerBlocking ?: prefsNow.trackerBlockingEnabled
+                    if (blockTrackers && trackerBlocker.shouldBlock(reqUrl, pageUrl)) {
                         view?.post { onTrackerBlocked(tab.id) }
                         return TrackerBlocker.createBlockedResponse()
                     }
@@ -249,6 +275,17 @@ class BrowserWebViewPool(
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                     if (!url.isNullOrBlank()) {
                         currentUrlRef.set(url)
+                        if (view != null) {
+                            val prefsNow = preferencesProvider()
+                            val domain = SearchHandler.extractDomain(url)
+                            PrivacyManager.applyToWebView(
+                                view,
+                                prefsNow,
+                                tab.desktopMode,
+                                tab.isIncognito,
+                                siteOverride = prefsNow.siteOverrideFor(domain)
+                            )
+                        }
                         onPageStarted(tab.id, url)
                     }
                 }
@@ -342,7 +379,10 @@ class BrowserWebViewPool(
         } ?: false
 
         if (!restored && tab.url.isNotBlank()) {
-            SearchHandler.sanitizeNavigationUrl(tab.url)?.let { webView.loadUrl(it) }
+            SearchHandler.sanitizeNavigationUrl(tab.url)?.let { safe ->
+                val headers = PrivacyManager.privacyHeaders(preferencesProvider())
+                if (headers.isNotEmpty()) webView.loadUrl(safe, headers) else webView.loadUrl(safe)
+            }
         }
         attachActivityContext(webView, context)
         liveViews[tab.id] = webView

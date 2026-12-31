@@ -23,13 +23,23 @@ object PrivacyManager {
         cookieManager.setAcceptCookie(true)
     }
 
+    fun privacyHeaders(preferences: BrowserPreferences): Map<String, String> {
+        return if (preferences.sendGpcAndDnt) {
+            mapOf("Sec-GPC" to "1", "DNT" to "1")
+        } else {
+            emptyMap()
+        }
+    }
+
     fun applyToWebView(
         webView: WebView,
         preferences: BrowserPreferences,
         desktopMode: Boolean,
-        isIncognito: Boolean = false
+        isIncognito: Boolean = false,
+        siteOverride: app.zenbrowser.android.data.SitePrivacyOverride? = null
     ) {
-        val allowThirdParty = !isIncognito && !preferences.blockThirdPartyCookies
+        val blockThirdParty = siteOverride?.blockThirdPartyCookies ?: preferences.blockThirdPartyCookies
+        val allowThirdParty = !isIncognito && !blockThirdParty
         val profileCookieManager = if (isIncognito && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             runCatching {
                 androidx.webkit.ProfileStore.getInstance()
@@ -45,7 +55,7 @@ object PrivacyManager {
         cookieManager.setAcceptThirdPartyCookies(webView, allowThirdParty)
 
         val settings = webView.settings
-        settings.javaScriptEnabled = preferences.javascriptEnabled
+        settings.javaScriptEnabled = siteOverride?.javascript ?: preferences.javascriptEnabled
         settings.domStorageEnabled = true
         settings.databaseEnabled = false
         settings.allowFileAccess = false
@@ -74,7 +84,7 @@ object PrivacyManager {
         @Suppress("DEPRECATION")
         settings.allowUniversalAccessFromFileURLs = false
 
-        applyUserAgent(settings, desktopMode)
+        applyUserAgent(settings, siteOverride?.desktopMode ?: desktopMode)
     }
 
     fun applyUserAgent(settings: WebSettings, desktopMode: Boolean) {

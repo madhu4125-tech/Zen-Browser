@@ -443,6 +443,9 @@ fun SettingsScreen(
     onSetConfirmBeforeExit: (Boolean) -> Unit = {},
     onSetClearTabsOnExit: (Boolean) -> Unit = {},
     onSetClearCrashLogsOnExit: (Boolean) -> Unit = {},
+    onSetHttpsOnlyMode: (Boolean) -> Unit = {},
+    onSetSendGpcAndDnt: (Boolean) -> Unit = {},
+    onRemoveSiteOverride: (String) -> Unit = {},
     onOpenAbout: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -572,6 +575,45 @@ fun SettingsScreen(
                             SwitchSettingRow("Block third-party cookies", "Keep first-party sessions working", preferences.blockThirdPartyCookies, onSetThirdPartyCookies)
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                             SwitchSettingRow("Safe Browsing", "WebView warning protection", preferences.safeBrowsingEnabled, onSetSafeBrowsing)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SwitchSettingRow("HTTPS-only mode", "Block insecure http:// sites (allows localhost)", preferences.httpsOnlyMode, onSetHttpsOnlyMode)
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                            SwitchSettingRow("Send GPC & DNT headers", "Request Sec-GPC: 1 and DNT: 1 on navigation", preferences.sendGpcAndDnt, onSetSendGpcAndDnt)
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        val overrides = preferences.allSiteOverrides()
+                        EditorialCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SectionEyebrow("Per-site overrides")
+                                if (overrides.isEmpty()) {
+                                    Text(
+                                        "No custom site rules yet. Open a website and tap Menu → Site settings to customize tracker blocking, JS, cookies, or desktop mode for that site.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                } else {
+                                    overrides.forEach { (domain, ov) ->
+                                        val summary = buildList {
+                                            ov.trackerBlocking?.let { add(if (it) "Trackers blocked" else "Trackers allowed") }
+                                            ov.javascript?.let { add(if (it) "JS on" else "JS off") }
+                                            ov.blockThirdPartyCookies?.let { add(if (it) "3P cookies blocked" else "3P cookies allowed") }
+                                            ov.desktopMode?.let { add(if (it) "Desktop" else "Mobile") }
+                                        }.joinToString(" · ")
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(domain, style = MaterialTheme.typography.titleSmall)
+                                                Text(summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
+                                            TextButton(onClick = { onRemoveSiteOverride(domain) }) {
+                                                Text("Reset", color = MaterialTheme.colorScheme.error)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                         Spacer(modifier = Modifier.height(14.dp))
                         EditorialCard {
@@ -952,6 +994,61 @@ private fun EmptyMessage(title: String, body: String) {
             Text(title, style = MaterialTheme.typography.titleLarge)
             Spacer(modifier = Modifier.height(6.dp))
             Text(body, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+fun PageSourceScreen(
+    url: String,
+    sourceText: String,
+    isLoading: Boolean,
+    onCopy: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    SubScreenScaffold(
+        title = "Page source",
+        onBack = onBack,
+        modifier = modifier,
+        trailing = {
+            if (sourceText.isNotEmpty()) {
+                TextButton(onClick = onCopy) {
+                    Text("Copy")
+                }
+            }
+        }
+    ) {
+        if (isLoading) {
+            EmptyMessage("Loading source…", url.ifBlank { "Reading rendered HTML" })
+        } else if (sourceText.isBlank()) {
+            EmptyMessage("No source available", "Open a webpage first, then tap View page source.")
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item {
+                    Text(
+                        text = url,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                item {
+                    EditorialCard {
+                        Text(
+                            text = sourceText,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                            ),
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            }
         }
     }
 }

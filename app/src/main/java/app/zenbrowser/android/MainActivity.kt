@@ -106,6 +106,9 @@ class MainActivity : FragmentActivity() {
             val isInspectingVideo by viewModel.isInspectingVideo.collectAsStateWithLifecycle()
             val pendingVaultPrefill by viewModel.pendingVaultPrefill.collectAsStateWithLifecycle()
             val crashLogs by viewModel.crashLogs.collectAsStateWithLifecycle()
+            val pageSourceText by viewModel.pageSourceText.collectAsStateWithLifecycle()
+            val pageSourceUrl by viewModel.pageSourceUrl.collectAsStateWithLifecycle()
+            val isLoadingPageSource by viewModel.isLoadingPageSource.collectAsStateWithLifecycle()
 
             var customFullscreenView by remember { mutableStateOf<View?>(null) }
             var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -341,6 +344,9 @@ class MainActivity : FragmentActivity() {
                                     onSetConfirmBeforeExit = viewModel::setConfirmBeforeExit,
                                     onSetClearTabsOnExit = viewModel::setClearTabsOnExit,
                                     onSetClearCrashLogsOnExit = viewModel::setClearCrashLogsOnExit,
+                                    onSetHttpsOnlyMode = viewModel::setHttpsOnlyMode,
+                                    onSetSendGpcAndDnt = viewModel::setSendGpcAndDnt,
+                                    onRemoveSiteOverride = viewModel::removeSiteOverride,
                                     onOpenAbout = { viewModel.openSecondary(SecondaryScreen.ABOUT) },
                                     onBack = { viewModel.navigateBack() }
                                 )
@@ -358,6 +364,14 @@ class MainActivity : FragmentActivity() {
                                         viewModel.clearVideoInspect()
                                         viewModel.navigateBack()
                                     }
+                                )
+
+                                SecondaryScreen.VIEW_SOURCE -> app.zenbrowser.android.ui.PageSourceScreen(
+                                    url = pageSourceUrl,
+                                    sourceText = pageSourceText,
+                                    isLoading = isLoadingPageSource,
+                                    onCopy = viewModel::copyPageSource,
+                                    onBack = { viewModel.navigateBack() }
                                 )
 
                                 SecondaryScreen.CRASH_LOGS -> CrashLogsScreen(

@@ -14,6 +14,7 @@ import app.zenbrowser.android.data.DownloadStatus
 import app.zenbrowser.android.diagnostics.CrashLogManager
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -22,20 +23,29 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 /** Thrown (and reported as a failed Result) when the user cancels a running download. */
 class DownloadCancelledException : IllegalStateException("Download cancelled.")
 
 /**
- * Resolves and downloads single-video pages (YouTube) through the bundled yt-dlp engine
- * (youtubedl-android). This is the ONLY class that touches the yt-dlp library, so a library
- * upgrade or API change stays contained here.
- *
- * Flow: initialise the engine lazily on first use -> run yt-dlp into a private cache folder ->
- * copy the finished file into the public Downloads collection (MediaStore on Android 10+) ->
- * record it in the same Room `downloads` table the rest of the app uses, so it shows up in the
- * Downloads screen with progress and can be opened or shared through content:// URIs.
+ * Classifies yt-dlp failures inspired by Maglev's `ReaderFailure.kt`.
+ * `youtubedl-android` wraps `ProcessBuilder.start`'s IOException in `YoutubeDLException`.
+ */
+enum class VideoEngineFailure {
+    LAUNCH_FAILED,
+    SITE_OR_NETWORK,
+    CANCELLED
+}
+
+/**
+ * Resolves and downloads supported single-video pages (YouTube, Instagram Reels, X, TikTok, etc.)
+ * through the bundled yt-dlp engine (youtubedl-android). This is the ONLY class that touches the
+ * yt-dlp library, so a library upgrade or API change stays contained here.
  *
  * No cookies or sign-in data from the browser are ever passed to yt-dlp, so private tabs
  * leak nothing to it.
@@ -46,6 +56,8 @@ class YtDlpDownloader(
 ) {
     private val appContext: Context = context.applicationContext
     private val initMutex = Mutex()
+    /** Prevents updating the yt-dlp binary while another download/info read is running. */
+    private val engineLock = ReentrantReadWriteLock()
 
     @Volatile private var initialized = false
     @Volatile private var engineUpdateAttempted = false
@@ -55,6 +67,17 @@ class YtDlpDownloader(
     private val cancelRequested: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
     private fun processIdFor(rowId: Long) = "zen-ytdlp-$rowId"
+
+    companion object {
+        fun classifyFailure(error: Throwable): VideoEngineFailure = when {
+            error is DownloadCancelledException || error is CancellationException ->
+                VideoEngineFailure.CANCELLED
+            error is YoutubeDLException && error.cause is IOException ->
+                VideoEngineFailure.LAUNCH_FAILED
+            else ->
+                VideoEngineFailure.SITE_OR_NETWORK
+        }
+    }
 
     /**
      * Cancels a running download. Safe to call at any point, including before yt-dlp has started:
@@ -85,15 +108,16 @@ class YtDlpDownloader(
     }
 
     /**
-     * YouTube changes often and the bundled yt-dlp ages quickly. Rather than update on every
-     * launch, the engine is updated at most once per process, and only after a download fails.
-     * Returns true when an update was attempted and finished without throwing.
+     * Updates the yt-dlp engine safely under a write lock so no concurrent read/download races
+     * with the binary swap. Called at most once per process after a download failure.
      */
     private suspend fun updateEngineOnce(): Boolean = withContext(Dispatchers.IO) {
         if (engineUpdateAttempted) return@withContext false
         engineUpdateAttempted = true
         try {
-            YoutubeDL.getInstance().updateYoutubeDL(appContext)
+            engineLock.write {
+                YoutubeDL.getInstance().updateYoutubeDL(appContext)
+            }
             true
         } catch (e: CancellationException) {
             throw e
@@ -108,7 +132,9 @@ class YtDlpDownloader(
         return try {
             ensureReady()
             val title: String? = withContext(Dispatchers.IO) {
-                YoutubeDL.getInstance().getInfo(canonical).title
+                engineLock.read {
+                    YoutubeDL.getInstance().getInfo(canonical).title
+                }
             }
             if (title.isNullOrBlank()) null else title
         } catch (e: CancellationException) {
@@ -131,7 +157,7 @@ class YtDlpDownloader(
     ): Result<DownloadEntity> = withContext(Dispatchers.IO) {
         val canonical = PlatformVideoSupport.canonicalUrl(video.url)
             ?: return@withContext Result.failure(
-                IllegalArgumentException("Only single YouTube video links are supported.")
+                IllegalArgumentException("Only supported single-video links are allowed.")
             )
 
         var entity: DownloadEntity? = null
@@ -148,7 +174,7 @@ class YtDlpDownloader(
                 filename = FileDownloadManager.sanitizeFilename(video.filename, DownloadKind.VIDEO),
                 url = canonical,
                 sourceDomain = video.sourceDomain.ifBlank { "youtube.com" },
-                mimeType = if (video.quality.audioOnly) "audio/mpeg" else "video/mp4",
+                mimeType = video.quality.mimeType,
                 kind = DownloadKind.VIDEO.name,
                 status = DownloadStatus.DOWNLOADING.name
             )
@@ -277,15 +303,22 @@ class YtDlpDownloader(
             addOption("-o", "${workDir.absolutePath}/%(title).100s [%(id)s].%(ext)s")
             addOption("-f", quality.formatSelector)
             if (quality.audioOnly) {
-                addOption("-x")
-                addOption("--audio-format", "mp3")
-                addOption("--audio-quality", "0")
+                if (quality.outputExt == "mp3") {
+                    addOption("-x")
+                    addOption("--audio-format", "mp3")
+                    addOption("--audio-quality", "0")
+                } else {
+                    addOption("-x")
+                    addOption("--audio-format", quality.outputExt)
+                }
             } else {
                 addOption("--merge-output-format", "mp4")
             }
         }
-        YoutubeDL.getInstance().execute(request, processIdFor(rowId)) { progress, _, line ->
-            onProgress(progress, line)
+        engineLock.read {
+            YoutubeDL.getInstance().execute(request, processIdFor(rowId)) { progress, _, line ->
+                onProgress(progress, line)
+            }
         }
     }
 
@@ -340,6 +373,9 @@ class YtDlpDownloader(
     }
 
     private fun friendlyError(t: Throwable): String {
+        if (classifyFailure(t) == VideoEngineFailure.LAUNCH_FAILED) {
+            return "Video engine failed to launch. Try clearing app cache or reinstalling."
+        }
         // Walk the cause chain so a wrapped library error still yields a useful message.
         val chain = generateSequence(t) { it.cause }.take(5).toList()
         val raw = chain.firstNotNullOfOrNull { it.message?.takeIf { m -> m.isNotBlank() } }.orEmpty()

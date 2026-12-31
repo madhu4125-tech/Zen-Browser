@@ -1,0 +1,70 @@
+{
+  "hosts": [
+    {
+      "host": "youtube.com",
+      "name": "YouTube",
+      "also": ["www.youtube.com", "m.youtube.com", "music.youtube.com"],
+      "path": "^/(shorts|live|embed|v)/[A-Za-z0-9_-]{11}/?$",
+      "query": "(?:^|&)v=[A-Za-z0-9_-]{11}(?:&|$)"
+    },
+    {
+      "host": "youtu.be",
+      "name": "YouTube",
+      "path": "^/[A-Za-z0-9_-]{11}/?$"
+    },
+    {
+      "host": "instagram.com",
+      "name": "Instagram",
+      "also": ["www.instagram.com", "m.instagram.com"],
+      "path": "^/(?:reel|reels|p|tv)/[A-Za-z0-9_-]+/?$"
+    },
+    {
+      "host": "x.com",
+      "name": "X",
+      "also": ["www.x.com", "mobile.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com"],
+      "path": "^/[^/]+/status/[0-9]+(?:/.*)?$"
+    },
+    {
+      "host": "tiktok.com",
+      "name": "TikTok",
+      "also": ["www.tiktok.com", "m.tiktok.com", "vm.tiktok.com", "vt.tiktok.com"],
+      "path": "^/(?:@[^/]+/video/[0-9]+|[A-Za-z0-9_-]+)/?$"
+    },
+    {
+      "host": "vimeo.com",
+      "name": "Vimeo",
+      "also": ["www.vimeo.com", "player.vimeo.com"],
+      "path": "^/(?:video/)?[0-9]+/?$"
+    },
+    {
+      "host": "clips.twitch.tv",
+      "name": "Twitch Clip",
+      "path": "^/[A-Za-z0-9_-]+/?$"
+    },
+    {
+      "host": "twitch.tv",
+      "name": "Twitch",
+      "also": ["www.twitch.tv", "m.twitch.tv"],
+      "path": "^/(?:videos/[0-9]+|[^/]+/clip/[A-Za-z0-9_-]+)/?$"
+    },
+    {
+      "host": "reddit.com",
+      "name": "Reddit",
+      "also": ["www.reddit.com", "old.reddit.com", "m.reddit.com", "v.redd.it"],
+      "path": "^/(?:r/[^/]+/comments/[A-Za-z0-9]+(?:/.*)?|[A-Za-z0-9]+)/?$"
+    },
+    {
+      "host": "dailymotion.com",
+      "name": "Dailymotion",
+      "also": ["www.dailymotion.com", "dai.ly"],
+      "path": "^/(?:video/)?[A-Za-z0-9]+/?$"
+    },
+    {
+      "host": "facebook.com",
+      "name": "Facebook",
+      "also": ["www.facebook.com", "m.facebook.com", "fb.watch"],
+      "path": "^/(?:reel/[0-9]+|watch/?|[^/]+/videos/[0-9]+/?|[A-Za-z0-9_-]+/?)$",
+      "query": "(?:^|&)v=[0-9]+(?:&|$)"
+    }
+  ]
+}

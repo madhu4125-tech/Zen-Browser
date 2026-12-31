@@ -10,7 +10,9 @@ import java.util.Locale
 enum class VideoQuality(
     val label: String,
     val formatSelector: String,
-    val audioOnly: Boolean = false
+    val audioOnly: Boolean = false,
+    val outputExt: String = "mp4",
+    val mimeType: String = "video/mp4"
 ) {
     P480(
         "480p",
@@ -24,12 +26,14 @@ enum class VideoQuality(
         "1080p",
         "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/bv*[height<=1080]+ba/b[height<=1080]/b"
     ),
-    AUDIO_MP3("Audio (MP3)", "ba/b", audioOnly = true)
+    AUDIO_M4A("Audio (M4A)", "ba[ext=m4a]/ba/b", audioOnly = true, outputExt = "m4a", mimeType = "audio/mp4"),
+    AUDIO_OPUS("Audio (Opus)", "ba[ext=opus]/ba[acodec=opus]/ba/b", audioOnly = true, outputExt = "opus", mimeType = "audio/ogg"),
+    AUDIO_MP3("Audio (MP3)", "ba/b", audioOnly = true, outputExt = "mp3", mimeType = "audio/mpeg")
 }
 
 /**
- * Pure-JVM helpers for pages that need a site extractor (currently YouTube) instead of a
- * direct media URL. Nothing here touches the network or the yt-dlp library, so it is unit-testable.
+ * Pure-JVM helpers for pages that need a site extractor (YouTube and additional sites defined
+ * in `video_hosts.json`) instead of a direct media URL.
  */
 object PlatformVideoSupport {
 
@@ -60,14 +64,23 @@ object PlatformVideoSupport {
         return candidate?.takeIf { VIDEO_ID.matches(it) }
     }
 
-    fun isSupportedPage(url: String?): Boolean = videoId(url) != null
+    fun platformLabel(url: String?): String? {
+        if (videoId(url) != null) return PLATFORM_LABEL
+        return VideoHosts.match(url)?.name
+    }
+
+    fun isSupportedPage(url: String?): Boolean = videoId(url) != null || VideoHosts.match(url) != null
 
     /**
-     * Normalises any supported URL form to `https://www.youtube.com/watch?v=<id>`, dropping
-     * playlist/time/tracking parameters so only the single video is ever requested.
+     * Normalises YouTube URLs to `https://www.youtube.com/watch?v=<id>` (stripping tracking and
+     * playlist params). For other supported single-video sites matched by [VideoHosts], returns
+     * the sanitised http(s) URL without fragments.
      */
-    fun canonicalUrl(url: String?): String? =
-        videoId(url)?.let { "https://www.youtube.com/watch?v=$it" }
+    fun canonicalUrl(url: String?): String? {
+        videoId(url)?.let { return "https://www.youtube.com/watch?v=$it" }
+        val safe = SearchHandler.sanitizeNavigationUrl(url) ?: return null
+        return if (VideoHosts.match(safe) != null) safe.substringBefore('#') else null
+    }
 
     /**
      * Extracts the total size from a yt-dlp progress line such as

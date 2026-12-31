@@ -253,10 +253,14 @@ class BrowserWebViewPool(
 
                     if (prefsNow.videoDetectionEnabled) {
                         val accept = request.requestHeaders?.get("Accept")
+                        val reqUa = request.requestHeaders?.get("User-Agent")?.takeIf { it.isNotBlank() }
+                        val reqReferer = request.requestHeaders?.get("Referer")?.takeIf { it.isNotBlank() } ?: pageUrl
                         val detected = VideoDetector.detect(
                             url = reqUrl,
                             mimeType = accept?.takeIf { it.startsWith("video/") },
-                            sourceDomain = pageDomain
+                            sourceDomain = pageDomain,
+                            userAgent = reqUa,
+                            referer = reqReferer
                         )
                         if (detected != null) {
                             view?.post { onVideoDetected(tab.id, detected) }

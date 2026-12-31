@@ -122,7 +122,7 @@ class VideoDownloadManager(
 
         if (inspected == null) {
             VideoInspectResult.Unsupported(
-                "No supported video found. Supported: YouTube video links, direct MP4/WebM/3GP/M4V/MOV files, and unencrypted M3U8 streams. DRM-protected or embedded web pages cannot be downloaded."
+                "No supported video found. Supported: YouTube, Instagram Reels, X, TikTok, Vimeo, Twitch clips, Reddit, Dailymotion, Facebook, direct MP4/WebM/3GP/M4V/MOV files, and unencrypted M3U8 streams."
             )
         } else {
             VideoInspectResult.Supported(inspected)
@@ -146,12 +146,14 @@ class VideoDownloadManager(
                 ?: return Result.failure(IllegalStateException("Site extraction is not available in this build."))
             return downloader.download(video)
         }
+        val effectiveReferer = video.referer?.takeIf { it.isNotBlank() } ?: referer
         if (video.isStreamPlaylist && hlsDownloader != null) {
             return hlsDownloader.downloadHlsStream(
                 playlistUrl = video.url,
                 suggestedFilename = video.filename,
-                referer = referer,
-                includeCookies = includeCookies
+                referer = effectiveReferer,
+                includeCookies = includeCookies,
+                userAgent = video.userAgent
             )
         }
         return fileDownloadManager.enqueueDownload(
@@ -159,7 +161,8 @@ class VideoDownloadManager(
             suggestedFilename = video.filename,
             mimeType = video.mimeType,
             kind = DownloadKind.VIDEO,
-            referer = referer,
+            userAgent = video.userAgent,
+            referer = effectiveReferer,
             includeCookies = includeCookies
         )
     }

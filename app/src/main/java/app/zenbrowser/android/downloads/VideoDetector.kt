@@ -12,9 +12,11 @@ data class DetectedVideo(
     val contentLengthBytes: Long = -1L,
     val isStreamPlaylist: Boolean = false,
     val note: String = "",
-    /** True for page URLs (e.g. YouTube) that must be resolved by the yt-dlp extractor. */
+    /** True for page URLs (e.g. YouTube, Instagram Reels, X, TikTok) resolved by yt-dlp. */
     val requiresExtractor: Boolean = false,
-    val quality: VideoQuality = VideoQuality.P720
+    val quality: VideoQuality = VideoQuality.P720,
+    val userAgent: String? = null,
+    val referer: String? = null
 )
 
 /**
@@ -39,7 +41,13 @@ object VideoDetector {
         "widevine", "playready", "fairplay", "drm", "license", "segment_", "chunk_"
     )
 
-    fun detect(url: String?, mimeType: String? = null, sourceDomain: String = ""): DetectedVideo? {
+    fun detect(
+        url: String?,
+        mimeType: String? = null,
+        sourceDomain: String = "",
+        userAgent: String? = null,
+        referer: String? = null
+    ): DetectedVideo? {
         if (url.isNullOrBlank()) return null
         val trimmed = url.trim()
 
@@ -68,7 +76,9 @@ object VideoDetector {
                 filename = filename,
                 formatLabel = directMatch.first,
                 mimeType = directMatch.second,
-                sourceDomain = resolvedDomain
+                sourceDomain = resolvedDomain,
+                userAgent = userAgent,
+                referer = referer
             )
         }
 
@@ -82,7 +92,9 @@ object VideoDetector {
                 mimeType = playlistMatch.second,
                 sourceDomain = resolvedDomain,
                 isStreamPlaylist = true,
-                note = "Unencrypted HLS stream. Segments will be downloaded and merged into a single video file."
+                note = "Unencrypted HLS stream. Segments will be downloaded and merged into a single video file.",
+                userAgent = userAgent,
+                referer = referer
             )
         }
 
@@ -101,7 +113,9 @@ object VideoDetector {
                 filename = filename,
                 formatLabel = format,
                 mimeType = lowerMime,
-                sourceDomain = resolvedDomain
+                sourceDomain = resolvedDomain,
+                userAgent = userAgent,
+                referer = referer
             )
         }
 
@@ -109,22 +123,24 @@ object VideoDetector {
     }
 
     /**
-     * Recognises a single-video page on a supported platform (YouTube). These pages have no
-     * direct media URL, so the result is flagged [DetectedVideo.requiresExtractor] and is
-     * resolved later by the yt-dlp extractor. Playlists, channels and search pages are ignored.
+     * Recognises a single-video page on any supported platform (YouTube, Instagram Reels, X,
+     * TikTok, Vimeo, Twitch clips, Reddit, Dailymotion, Facebook).
      */
     fun detectPlatformPage(url: String?, title: String? = null): DetectedVideo? {
         val canonical = PlatformVideoSupport.canonicalUrl(url) ?: return null
-        val id = PlatformVideoSupport.videoId(canonical) ?: return null
+        val label = PlatformVideoSupport.platformLabel(canonical) ?: PlatformVideoSupport.PLATFORM_LABEL
+        val id = PlatformVideoSupport.videoId(canonical)
+        val domain = SearchHandler.extractDomain(canonical).ifBlank { "youtube.com" }
+        val fallbackName = if (id != null) "youtube_$id" else "${label.lowercase(Locale.ROOT).replace(' ', '_')}_${System.currentTimeMillis()}"
         val displayName = title?.takeIf { it.isNotBlank() }
             ?.replace(Regex("[^\\p{L}\\p{N} ._-]"), "_")?.trim()?.take(80)
-            ?: "youtube_$id"
+            ?: fallbackName
         return DetectedVideo(
             url = canonical,
             filename = "$displayName.mp4",
-            formatLabel = PlatformVideoSupport.PLATFORM_LABEL,
+            formatLabel = label,
             mimeType = "video/mp4",
-            sourceDomain = "youtube.com",
+            sourceDomain = domain,
             requiresExtractor = true,
             note = "Resolved with yt-dlp when you start the download. Choose a quality below. " +
                 "Only save videos you own or have permission to download."

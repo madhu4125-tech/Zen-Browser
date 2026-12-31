@@ -54,7 +54,8 @@ class HlsDownloader(
         playlistUrl: String,
         suggestedFilename: String,
         referer: String? = null,
-        includeCookies: Boolean = true
+        includeCookies: Boolean = true,
+        userAgent: String? = null
     ): Result<DownloadEntity> = withContext(Dispatchers.IO) {
         var entityId: Long? = null
         var pendingMediaUri: Uri? = null
@@ -66,7 +67,7 @@ class HlsDownloader(
                 ?: return@withContext Result.failure(IllegalArgumentException("Only HTTP and HTTPS HLS URLs are supported."))
 
             val safeReferer = SearchHandler.sanitizeNavigationUrl(referer)
-            val resolvedPlaylist = resolveMediaPlaylist(safeUrl, safeReferer, includeCookies, depth = 0)
+            val resolvedPlaylist = resolveMediaPlaylist(safeUrl, safeReferer, includeCookies, userAgent, depth = 0)
             val media = when (resolvedPlaylist) {
                 is HlsPlaylistParseResult.MediaPlaylist -> resolvedPlaylist
                 is HlsPlaylistParseResult.Unsupported ->
@@ -117,7 +118,7 @@ class HlsDownloader(
 
             outStream.use { output ->
                 for ((index, segmentUrl) in allUrls.withIndex()) {
-                    val req = buildRequest(segmentUrl, safeReferer, includeCookies)
+                    val req = buildRequest(segmentUrl, safeReferer, includeCookies, userAgent)
                     client.newCall(req).execute().use { response ->
                         if (!response.isSuccessful) {
                             throw IllegalStateException("Segment ${index + 1}/${allUrls.size} failed (HTTP ${response.code}).")
@@ -193,12 +194,13 @@ class HlsDownloader(
         url: String,
         referer: String?,
         includeCookies: Boolean,
+        userAgent: String? = null,
         depth: Int
     ): HlsPlaylistParseResult {
         if (depth > 2) {
             return HlsPlaylistParseResult.Unsupported("Too many nested HLS playlist redirects.")
         }
-        val req = buildRequest(url, referer, includeCookies)
+        val req = buildRequest(url, referer, includeCookies, userAgent)
         val bodyText = client.newCall(req).execute().use { response ->
             if (!response.isSuccessful) {
                 return HlsPlaylistParseResult.Unsupported("Unable to fetch playlist (HTTP ${response.code}).")
@@ -220,17 +222,22 @@ class HlsDownloader(
         }
         val parsed = parsePlaylist(url, bodyText)
         return if (parsed is HlsPlaylistParseResult.MasterPlaylist) {
-            resolveMediaPlaylist(parsed.bestVariantUrl, referer, includeCookies, depth + 1)
+            resolveMediaPlaylist(parsed.bestVariantUrl, referer, includeCookies, userAgent, depth + 1)
         } else {
             parsed
         }
     }
 
-    private fun buildRequest(url: String, referer: String?, includeCookies: Boolean): Request {
+    private fun buildRequest(
+        url: String,
+        referer: String?,
+        includeCookies: Boolean,
+        userAgent: String? = null
+    ): Request {
         val builder = Request.Builder()
             .url(url)
             .get()
-            .header("User-Agent", USER_AGENT)
+            .header("User-Agent", userAgent?.takeIf { it.isNotBlank() } ?: USER_AGENT)
         if (!referer.isNullOrBlank()) {
             builder.header("Referer", referer)
         }

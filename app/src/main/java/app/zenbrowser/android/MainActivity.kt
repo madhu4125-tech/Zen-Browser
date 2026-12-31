@@ -110,6 +110,7 @@ class MainActivity : FragmentActivity() {
             val pageSourceUrl by viewModel.pageSourceUrl.collectAsStateWithLifecycle()
             val isLoadingPageSource by viewModel.isLoadingPageSource.collectAsStateWithLifecycle()
             val unlockedAutofill by viewModel.unlockedAutofill.collectAsStateWithLifecycle()
+            val showHomeOverlay by viewModel.showHomeOverlay.collectAsStateWithLifecycle()
 
             var customFullscreenView by remember { mutableStateOf<View?>(null) }
             var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -251,6 +252,22 @@ class MainActivity : FragmentActivity() {
                     ) {
                         if (secondary != SecondaryScreen.NONE) {
                             when (secondary) {
+                                SecondaryScreen.TABS -> TabScreen(
+                                    tabs = tabs,
+                                    activeTabId = activeTabId,
+                                    incognitoTabs = incognitoTabs,
+                                    activeIncognitoTabId = activeIncognitoTabId,
+                                    isViewingIncognito = isViewingIncognito,
+                                    onSwitchMode = viewModel::switchToIncognito,
+                                    onSelectTab = viewModel::selectTab,
+                                    onCreateTab = { viewModel.createNewTab(openHome = true, incognito = false) },
+                                    onCreateIncognitoTab = { viewModel.createNewTab(openHome = true, incognito = true) },
+                                    onCloseTab = viewModel::closeTab,
+                                    onCloseAllTabs = viewModel::closeAllTabs,
+                                    onCloseAllIncognitoTabs = viewModel::closeAllIncognitoTabs,
+                                    onBack = { viewModel.navigateBack() }
+                                )
+
                                 SecondaryScreen.READING_MODE -> ReadingScreen(
                                     article = readerArticle,
                                     translatedArticle = readerTranslated,
@@ -401,68 +418,61 @@ class MainActivity : FragmentActivity() {
                         } else {
                             Crossfade(targetState = primary, label = "primary_nav") { dest ->
                                 when (dest) {
-                                    PrimaryDestination.HOME -> HomeScreen(
-                                        preferences = preferences,
-                                        isIncognito = isViewingIncognito,
-                                        trackerRuleCount = viewModel.trackerBlocker.ruleCount,
-                                        favorites = favorites,
-                                        recentHistory = history,
-                                        searchHistory = searchHistory,
-                                        onSubmitQuery = { viewModel.submitInput(it) },
-                                        onOpenUrl = viewModel::openUrlFromShortcut,
-                                        onAddShortcut = viewModel::addFavoriteShortcut,
-                                        onPrivacyClick = { viewModel.openSecondary(SecondaryScreen.PRIVACY) },
-                                        onViewAllHistory = { viewModel.openSecondary(SecondaryScreen.HISTORY) }
-                                    )
-
-                                    PrimaryDestination.BROWSE -> BrowserScreen(
-                                        viewModel = viewModel,
-                                        tab = activeTab,
-                                        preferences = preferences,
-                                        isBookmarked = isBookmarked,
-                                        pendingDownload = pendingDownload,
-                                        showVideosSheet = showVideosSheet,
-                                        unlockedAutofill = unlockedAutofill,
-                                        onGoHome = { viewModel.navigatePrimary(PrimaryDestination.HOME) },
-                                        onOpenReader = { viewModel.openSecondary(SecondaryScreen.READING_MODE) },
-                                        onShowFileChooser = onShowFileChooser,
-                                        onShowCustomView = { view, callback ->
-                                            customFullscreenView = view
-                                            customViewCallback = callback
-                                        },
-                                        onHideCustomView = {
-                                            customFullscreenView = null
-                                            customViewCallback = null
-                                        },
-                                        onRequestAutofill = { matches ->
-                                            val chosen = matches.firstOrNull() ?: return@BrowserScreen
-                                            BiometricAuthManager.authenticateVault(
-                                                activity = this@MainActivity,
-                                                encryptionManager = viewModel.encryptionManager,
-                                                title = "Autofill password",
-                                                subtitle = "Confirm identity for ${chosen.name}",
-                                                onUnlocked = { session ->
-                                                    viewModel.autofillActiveTabAfterAuth(chosen, session)
+                                    PrimaryDestination.HOME -> {
+                                        if (activeTab.isBlank || showHomeOverlay) {
+                                            HomeScreen(
+                                                preferences = preferences,
+                                                isIncognito = isViewingIncognito,
+                                                trackerRuleCount = viewModel.trackerBlocker.ruleCount,
+                                                favorites = favorites,
+                                                recentHistory = history,
+                                                searchHistory = searchHistory,
+                                                tabCount = totalTabCount,
+                                                onOpenTabs = viewModel::openTabs,
+                                                onSubmitQuery = { viewModel.submitInput(it) },
+                                                onOpenUrl = viewModel::openUrlFromShortcut,
+                                                onAddShortcut = viewModel::addFavoriteShortcut,
+                                                onPrivacyClick = { viewModel.openSecondary(SecondaryScreen.PRIVACY) },
+                                                onViewAllHistory = { viewModel.openSecondary(SecondaryScreen.HISTORY) }
+                                            )
+                                        } else {
+                                            BrowserScreen(
+                                                viewModel = viewModel,
+                                                tab = activeTab,
+                                                preferences = preferences,
+                                                isBookmarked = isBookmarked,
+                                                pendingDownload = pendingDownload,
+                                                showVideosSheet = showVideosSheet,
+                                                unlockedAutofill = unlockedAutofill,
+                                                tabCount = totalTabCount,
+                                                onOpenTabs = viewModel::openTabs,
+                                                onGoHome = viewModel::showHomeDashboard,
+                                                onOpenReader = { viewModel.openSecondary(SecondaryScreen.READING_MODE) },
+                                                onShowFileChooser = onShowFileChooser,
+                                                onShowCustomView = { view, callback ->
+                                                    customFullscreenView = view
+                                                    customViewCallback = callback
                                                 },
-                                                onFailure = { msg -> viewModel.emitMessage(msg) }
+                                                onHideCustomView = {
+                                                    customFullscreenView = null
+                                                    customViewCallback = null
+                                                },
+                                                onRequestAutofill = { matches ->
+                                                    val chosen = matches.firstOrNull() ?: return@BrowserScreen
+                                                    BiometricAuthManager.authenticateVault(
+                                                        activity = this@MainActivity,
+                                                        encryptionManager = viewModel.encryptionManager,
+                                                        title = "Autofill password",
+                                                        subtitle = "Confirm identity for ${chosen.name}",
+                                                        onUnlocked = { session ->
+                                                            viewModel.autofillActiveTabAfterAuth(chosen, session)
+                                                        },
+                                                        onFailure = { msg -> viewModel.emitMessage(msg) }
+                                                    )
+                                                }
                                             )
                                         }
-                                    )
-
-                                    PrimaryDestination.TABS -> TabScreen(
-                                        tabs = tabs,
-                                        activeTabId = activeTabId,
-                                        incognitoTabs = incognitoTabs,
-                                        activeIncognitoTabId = activeIncognitoTabId,
-                                        isViewingIncognito = isViewingIncognito,
-                                        onSwitchMode = viewModel::switchToIncognito,
-                                        onSelectTab = viewModel::selectTab,
-                                        onCreateTab = { viewModel.createNewTab(openHome = true, incognito = false) },
-                                        onCreateIncognitoTab = { viewModel.createNewTab(openHome = true, incognito = true) },
-                                        onCloseTab = viewModel::closeTab,
-                                        onCloseAllTabs = viewModel::closeAllTabs,
-                                        onCloseAllIncognitoTabs = viewModel::closeAllIncognitoTabs
-                                    )
+                                    }
 
                                     PrimaryDestination.DOWNLOADS -> DownloadsScreen(
                                         downloads = downloads,
@@ -486,7 +496,6 @@ class MainActivity : FragmentActivity() {
 
                             FloatingBottomNavBar(
                                 current = primary,
-                                tabCount = totalTabCount,
                                 activeDownloadCount = activeDownloadCount,
                                 onSelect = viewModel::navigatePrimary,
                                 onExit = {

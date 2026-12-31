@@ -50,14 +50,13 @@ import kotlinx.coroutines.withContext
 
 enum class PrimaryDestination(val label: String) {
     HOME("Home"),
-    BROWSE("Browse"),
-    TABS("Tabs"),
     DOWNLOADS("Downloads"),
     MORE("More")
 }
 
 enum class SecondaryScreen {
     NONE,
+    TABS,
     READING_MODE,
     PASSWORD_VAULT,
     BOOKMARKS,
@@ -146,6 +145,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     private val _currentDestination = MutableStateFlow(PrimaryDestination.HOME)
     val currentDestination: StateFlow<PrimaryDestination> = _currentDestination.asStateFlow()
+
+    private val _showHomeOverlay = MutableStateFlow(false)
+    val showHomeOverlay: StateFlow<Boolean> = _showHomeOverlay.asStateFlow()
 
     private val _secondaryScreen = MutableStateFlow(SecondaryScreen.NONE)
     val secondaryScreen: StateFlow<SecondaryScreen> = _secondaryScreen.asStateFlow()
@@ -243,12 +245,30 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
 
     // Navigation
     fun navigatePrimary(destination: PrimaryDestination) {
+        val wasSecondary = _secondaryScreen.value != SecondaryScreen.NONE
+        val wasDifferentPrimary = _currentDestination.value != destination
         _secondaryScreen.value = SecondaryScreen.NONE
         _selectedSettingsCategory.value = null
         _currentDestination.value = destination
-        if (destination == PrimaryDestination.DOWNLOADS) {
+        if (destination == PrimaryDestination.HOME) {
+            if (!wasSecondary && !wasDifferentPrimary && tabsController.activeTab?.isBlank == false) {
+                // Tapping Home while already browsing toggles between the loaded page and Home dashboard
+                _showHomeOverlay.value = !_showHomeOverlay.value
+            }
+        } else if (destination == PrimaryDestination.DOWNLOADS) {
             downloadsController.refreshNow()
         }
+    }
+
+    fun showHomeDashboard() {
+        _secondaryScreen.value = SecondaryScreen.NONE
+        _selectedSettingsCategory.value = null
+        _currentDestination.value = PrimaryDestination.HOME
+        _showHomeOverlay.value = true
+    }
+
+    fun openTabs() {
+        openSecondary(SecondaryScreen.TABS)
     }
 
     fun openSecondary(screen: SecondaryScreen) {
@@ -284,21 +304,25 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             _secondaryScreen.value = SecondaryScreen.NONE
             return true
         }
-        if (_currentDestination.value == PrimaryDestination.BROWSE) {
+        if (_currentDestination.value == PrimaryDestination.HOME) {
             val active = tabsController.activeTab
+            if (_showHomeOverlay.value && active?.isBlank == false) {
+                _showHomeOverlay.value = false
+                return true
+            }
             val wv = active?.let { webViewPool.getExisting(it.id) }
             if (wv != null && wv.canGoBack()) {
                 wv.goBack()
                 return true
             }
-            _currentDestination.value = PrimaryDestination.HOME
-            return true
+            if (active?.isBlank == false && !_showHomeOverlay.value) {
+                _showHomeOverlay.value = true
+                return true
+            }
+            return false
         }
-        if (_currentDestination.value != PrimaryDestination.HOME) {
-            _currentDestination.value = PrimaryDestination.HOME
-            return true
-        }
-        return false
+        _currentDestination.value = PrimaryDestination.HOME
+        return true
     }
 
     // Omnibox & Tabs
@@ -318,7 +342,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             translationController.clearAttempted(activeBefore.id, url)
         }
         _secondaryScreen.value = SecondaryScreen.NONE
-        _currentDestination.value = PrimaryDestination.BROWSE
+        _showHomeOverlay.value = false
+        _currentDestination.value = PrimaryDestination.HOME
     }
 
     fun openUrlFromShortcut(url: String) = submitInput(url, openInNewTab = false)
@@ -326,7 +351,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun createNewTab(openHome: Boolean = true, incognito: Boolean = false) {
         tabsController.createNewTab(incognito = incognito)
         _secondaryScreen.value = SecondaryScreen.NONE
-        _currentDestination.value = if (openHome) PrimaryDestination.HOME else PrimaryDestination.BROWSE
+        _showHomeOverlay.value = openHome
+        _currentDestination.value = PrimaryDestination.HOME
     }
 
     fun switchToIncognito(enabled: Boolean) {
@@ -336,7 +362,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun selectTab(tabId: String) {
         val tab = tabsController.selectTab(tabId)
         _secondaryScreen.value = SecondaryScreen.NONE
-        _currentDestination.value = if (tab?.isBlank == true) PrimaryDestination.HOME else PrimaryDestination.BROWSE
+        _showHomeOverlay.value = tab?.isBlank == true
+        _currentDestination.value = PrimaryDestination.HOME
     }
 
     fun closeTab(tabId: String) = tabsController.closeTab(tabId)

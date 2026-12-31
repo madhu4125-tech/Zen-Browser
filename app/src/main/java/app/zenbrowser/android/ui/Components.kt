@@ -57,7 +57,6 @@ import app.zenbrowser.android.PrimaryDestination
 @Composable
 fun FloatingBottomNavBar(
     current: PrimaryDestination,
-    tabCount: Int,
     activeDownloadCount: Int,
     onSelect: (PrimaryDestination) -> Unit,
     onExit: (() -> Unit)? = null,
@@ -73,7 +72,7 @@ fun FloatingBottomNavBar(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp),
+                .widthIn(max = 460.dp),
             shape = RoundedCornerShape(28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.96f),
             tonalElevation = 4.dp,
@@ -83,7 +82,7 @@ fun FloatingBottomNavBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -94,23 +93,6 @@ fun FloatingBottomNavBar(
                     selectedIcon = Icons.Rounded.Home,
                     tag = "nav_home",
                     onClick = { onSelect(PrimaryDestination.HOME) }
-                )
-                NavItem(
-                    label = PrimaryDestination.BROWSE.label,
-                    selected = current == PrimaryDestination.BROWSE,
-                    icon = Icons.Outlined.Public,
-                    selectedIcon = Icons.Rounded.Public,
-                    tag = "nav_browse",
-                    onClick = { onSelect(PrimaryDestination.BROWSE) }
-                )
-                NavItem(
-                    label = PrimaryDestination.TABS.label,
-                    selected = current == PrimaryDestination.TABS,
-                    icon = Icons.Outlined.Layers,
-                    selectedIcon = Icons.Rounded.Layers,
-                    badgeText = if (tabCount > 0) tabCount.coerceAtMost(99).toString() else null,
-                    tag = "nav_tabs",
-                    onClick = { onSelect(PrimaryDestination.TABS) }
                 )
                 NavItem(
                     label = PrimaryDestination.DOWNLOADS.label,
@@ -150,6 +132,52 @@ fun FloatingBottomNavBar(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+fun TabCountBadge(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isIncognito: Boolean = false
+) {
+    val borderColor = if (isIncognito) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val textColor = if (isIncognito) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = modifier
+            .size(30.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = true),
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier.size(21.dp),
+            shape = RoundedCornerShape(6.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0f),
+            border = BorderStroke(1.5.dp, borderColor)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = if (count > 99) "∞" else count.coerceAtLeast(1).toString(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = textColor,
+                    maxLines = 1
+                )
             }
         }
     }

@@ -106,6 +106,8 @@ fun BrowserScreen(
     pendingDownload: PendingDownloadPrompt?,
     showVideosSheet: Boolean,
     unlockedAutofill: UnlockedAutofillState? = null,
+    tabCount: Int = 1,
+    onOpenTabs: () -> Unit = {},
     onGoHome: () -> Unit,
     onOpenReader: () -> Unit,
     onShowFileChooser: (ValueCallback<Array<Uri>>, WebChromeClient.FileChooserParams) -> Boolean = { _, _ -> false },
@@ -281,6 +283,13 @@ fun BrowserScreen(
                                         )
                                     }
                                 }
+                                Spacer(modifier = Modifier.width(6.dp))
+                                TabCountBadge(
+                                    count = tabCount,
+                                    isIncognito = tab.isIncognito,
+                                    onClick = onOpenTabs,
+                                    modifier = Modifier.testTag("browser_tabs_button")
+                                )
                             }
                         }
 

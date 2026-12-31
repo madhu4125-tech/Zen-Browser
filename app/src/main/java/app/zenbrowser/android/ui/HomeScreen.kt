@@ -75,6 +75,8 @@ fun HomeScreen(
     onAddShortcut: (title: String, url: String) -> Unit,
     onPrivacyClick: () -> Unit,
     onViewAllHistory: () -> Unit,
+    tabCount: Int = 1,
+    onOpenTabs: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var query by remember { mutableStateOf("") }
@@ -105,12 +107,28 @@ fun HomeScreen(
                     horizontalAlignment = Alignment.Start
                 ) {
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = if (isIncognito) "Private tab" else preferences.wordmark,
-                        style = MaterialTheme.typography.displayLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.testTag("home_wordmark")
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = if (isIncognito) "Private tab" else preferences.wordmark,
+                            style = MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("home_wordmark")
+                        )
+                        if (onOpenTabs != null) {
+                            TabCountBadge(
+                                count = tabCount,
+                                isIncognito = isIncognito,
+                                onClick = onOpenTabs,
+                                modifier = Modifier.testTag("home_tabs_button")
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(10.dp))
                     val pillText = if (isIncognito) {
                         "Private mode · History suppressed · Data cleared on close"

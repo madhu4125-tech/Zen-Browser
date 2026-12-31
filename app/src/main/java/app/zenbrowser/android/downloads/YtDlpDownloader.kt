@@ -18,6 +18,10 @@ import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -65,6 +69,10 @@ class YtDlpDownloader(
     /** Downloads currently running, keyed by Room row id -> yt-dlp process id. */
     private val activeProcesses = ConcurrentHashMap<Long, String>()
     private val cancelRequested: MutableSet<Long> = ConcurrentHashMap.newKeySet()
+
+    /** Live yt-dlp percentage (0..100) keyed by Room row id for in-app progress bars. */
+    private val _liveProgress = MutableStateFlow<Map<Long, Int>>(emptyMap())
+    val liveProgress: StateFlow<Map<Long, Int>> = _liveProgress.asStateFlow()
 
     private fun processIdFor(rowId: Long) = "zen-ytdlp-$rowId"
 
@@ -191,7 +199,13 @@ class YtDlpDownloader(
 
             var lastEmit = 0L
             val onProgressLine: (Float, String) -> Unit = { percent, line ->
-                if (percent >= 0f) onProgress?.invoke(percent)
+                if (percent >= 0f) {
+                    val pct = percent.toInt().coerceIn(0, 100)
+                    _liveProgress.update { current ->
+                        if (current[rowId] == pct) current else current + (rowId to pct)
+                    }
+                    onProgress?.invoke(percent)
+                }
                 val now = System.currentTimeMillis()
                 if (percent >= 0f && now - lastEmit > 700) {
                     lastEmit = now
@@ -285,6 +299,7 @@ class YtDlpDownloader(
             if (trackedRowId >= 0) {
                 activeProcesses.remove(trackedRowId)
                 cancelRequested.remove(trackedRowId)
+                _liveProgress.update { current -> current - trackedRowId }
             }
             workDir?.let { runCatching { it.deleteRecursively() } }
         }

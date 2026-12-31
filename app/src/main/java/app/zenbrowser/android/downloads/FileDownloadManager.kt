@@ -203,6 +203,13 @@ class FileDownloadManager(
         repository.deleteDownload(item.id)
     }
 
+    suspend fun cancelDownload(item: DownloadEntity): Boolean {
+        if (item.systemDownloadId <= 0) return false
+        runCatching { systemManager.remove(item.systemDownloadId) }
+        repository.updateDownload(item.copy(status = DownloadStatus.CANCELLED.name, errorMessage = "Cancelled"))
+        return true
+    }
+
     companion object {
         fun sanitizeFilename(raw: String, kind: DownloadKind): String {
             val base = File(raw).name

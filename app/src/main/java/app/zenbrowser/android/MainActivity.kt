@@ -111,6 +111,7 @@ class MainActivity : FragmentActivity() {
             val isLoadingPageSource by viewModel.isLoadingPageSource.collectAsStateWithLifecycle()
             val unlockedAutofill by viewModel.unlockedAutofill.collectAsStateWithLifecycle()
             val showHomeOverlay by viewModel.showHomeOverlay.collectAsStateWithLifecycle()
+            val liveVideoProgress by viewModel.liveVideoProgress.collectAsStateWithLifecycle()
 
             var customFullscreenView by remember { mutableStateOf<View?>(null) }
             var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -477,11 +478,20 @@ class MainActivity : FragmentActivity() {
 
                                     PrimaryDestination.DOWNLOADS -> DownloadsScreen(
                                         downloads = downloads,
+                                        liveProgress = liveVideoProgress,
+                                        videoInspectState = videoInspectState,
+                                        isInspectingVideo = isInspectingVideo,
+                                        onInspectVideoUrl = viewModel::inspectManualVideoUrl,
+                                        onStartVideoDownload = { video ->
+                                            viewModel.downloadVideo(video)
+                                            viewModel.clearVideoInspect()
+                                        },
+                                        onClearVideoInspect = viewModel::clearVideoInspect,
                                         onOpenFile = viewModel::openDownloadFile,
                                         onShareFile = viewModel::shareDownloadFile,
+                                        onCancelDownload = viewModel::cancelDownload,
                                         onRetryDownload = viewModel::retryDownload,
-                                        onRemoveRecord = viewModel::removeDownloadRecord,
-                                        onOpenVideoUrlDownloader = { viewModel.openSecondary(SecondaryScreen.VIDEO_DOWNLOADER) }
+                                        onRemoveRecord = viewModel::removeDownloadRecord
                                     )
 
                                     PrimaryDestination.MORE -> MoreScreen(

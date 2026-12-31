@@ -19,49 +19,66 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.AddLink
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.VideoLibrary
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.zenbrowser.android.data.DownloadEntity
 import app.zenbrowser.android.data.DownloadKind
 import app.zenbrowser.android.data.DownloadStatus
+import app.zenbrowser.android.downloads.DetectedVideo
 import app.zenbrowser.android.downloads.FileDownloadManager
+import app.zenbrowser.android.downloads.VideoInspectResult
 
 @Composable
 fun DownloadsScreen(
     downloads: List<DownloadEntity>,
+    liveProgress: Map<Long, Int> = emptyMap(),
+    videoInspectState: VideoInspectResult? = null,
+    isInspectingVideo: Boolean = false,
+    onInspectVideoUrl: (String) -> Unit = {},
+    onStartVideoDownload: (DetectedVideo) -> Unit = {},
+    onClearVideoInspect: () -> Unit = {},
     onOpenFile: (DownloadEntity) -> Unit,
     onShareFile: (DownloadEntity) -> Unit,
+    onCancelDownload: (DownloadEntity) -> Unit = {},
     onRetryDownload: (DownloadEntity) -> Unit,
     onRemoveRecord: (DownloadEntity) -> Unit,
-    onOpenVideoUrlDownloader: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var selectedSection by remember { mutableIntStateOf(0) } // 0 = Files, 1 = Videos
+    var urlInput by remember { mutableStateOf("") }
     val regularDownloads = remember(downloads) { downloads.filter { it.kind != DownloadKind.VIDEO.name } }
     val videoDownloads = remember(downloads) { downloads.filter { it.kind == DownloadKind.VIDEO.name } }
     val displayed = if (selectedSection == 0) regularDownloads else videoDownloads
@@ -77,38 +94,194 @@ fun DownloadsScreen(
                 .fillMaxSize()
                 .widthIn(max = 600.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 14.dp)
+            ) {
+                Text(
+                    text = "Downloads",
+                    style = MaterialTheme.typography.displaySmall,
+                    color = MaterialTheme.colorScheme.onBackground
+                )
+                Text(
+                    text = "Saved directly to Android Downloads",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            // Inline video URL input directly on the Downloads page
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(horizontal = 20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Downloads",
-                        style = MaterialTheme.typography.displaySmall,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = "Saved directly to Android Downloads",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+                OutlinedTextField(
+                    value = urlInput,
+                    onValueChange = { urlInput = it },
+                    placeholder = {
+                        Text(
+                            text = "Paste video URL (YouTube, Reels, MP4…)",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    trailingIcon = {
+                        if (urlInput.isNotBlank()) {
+                            IconButton(
+                                onClick = {
+                                    urlInput = ""
+                                    onClearVideoInspect()
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Close,
+                                    contentDescription = "Clear URL",
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Go
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onGo = { if (urlInput.isNotBlank() && !isInspectingVideo) onInspectVideoUrl(urlInput) }
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("downloads_video_url_input")
+                )
                 Button(
-                    onClick = onOpenVideoUrlDownloader,
-                    shape = RoundedCornerShape(50),
-                    modifier = Modifier.testTag("open_video_url_button")
+                    onClick = { onInspectVideoUrl(urlInput) },
+                    enabled = urlInput.isNotBlank() && !isInspectingVideo,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.testTag("downloads_inspect_url_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.Outlined.AddLink,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Video URL")
+                    if (isInspectingVideo) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Check")
+                    }
                 }
             }
+
+            when (videoInspectState) {
+                is VideoInspectResult.Supported -> {
+                    val video = videoInspectState.video
+                    var selectedQuality by remember(video.url) { mutableStateOf(video.quality) }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                        EditorialCard {
+                            Column(
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = video.filename,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${video.formatLabel} · ${video.sourceDomain} · ${FileDownloadManager.formatBytes(video.contentLengthBytes)}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = onClearVideoInspect,
+                                        modifier = Modifier.size(32.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Dismiss",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (video.requiresExtractor) {
+                                    VideoQualityChips(
+                                        selected = selectedQuality,
+                                        onSelect = { selectedQuality = it }
+                                    )
+                                }
+                                Button(
+                                    onClick = {
+                                        onStartVideoDownload(video.copy(quality = selectedQuality))
+                                        urlInput = ""
+                                        selectedSection = 1
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier.testTag("downloads_start_video_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Download,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Download")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                is VideoInspectResult.Unsupported -> {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                        EditorialCard {
+                            Row(
+                                modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Unsupported link",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                    Text(
+                                        text = videoInspectState.reason,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onClearVideoInspect,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Close,
+                                        contentDescription = "Dismiss",
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                null -> Unit
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Segmented section switcher
             Surface(
@@ -179,8 +352,10 @@ fun DownloadsScreen(
                     items(displayed, key = { it.id }) { item ->
                         DownloadRowCard(
                             item = item,
+                            livePercent = liveProgress[item.id],
                             onOpen = { onOpenFile(item) },
                             onShare = { onShareFile(item) },
+                            onCancel = { onCancelDownload(item) },
                             onRetry = { onRetryDownload(item) },
                             onRemove = { onRemoveRecord(item) }
                         )
@@ -222,13 +397,20 @@ private fun SectionPill(
 @Composable
 private fun DownloadRowCard(
     item: DownloadEntity,
+    livePercent: Int?,
     onOpen: () -> Unit,
     onShare: () -> Unit,
+    onCancel: () -> Unit,
     onRetry: () -> Unit,
     onRemove: () -> Unit
 ) {
     val status = runCatching { DownloadStatus.valueOf(item.status) }.getOrDefault(DownloadStatus.QUEUED)
-    val progress = if (item.totalBytes > 0) (item.bytesDownloaded.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f) else -1f
+    val progress = when {
+        livePercent != null -> (livePercent / 100f).coerceIn(0f, 1f)
+        item.totalBytes > 0 -> (item.bytesDownloaded.toFloat() / item.totalBytes.toFloat()).coerceIn(0f, 1f)
+        else -> -1f
+    }
+    val displayPercent = if (progress >= 0f) (progress * 100).toInt().coerceIn(0, 100) else null
 
     EditorialCard {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,7 +430,11 @@ private fun DownloadRowCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${item.sourceDomain} · ${FileDownloadManager.formatBytes(item.totalBytes)}",
+                        text = if (item.totalBytes > 0) {
+                            "${item.sourceDomain} · ${FileDownloadManager.formatBytes(item.totalBytes)}"
+                        } else {
+                            item.sourceDomain
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -266,15 +452,19 @@ private fun DownloadRowCard(
             }
 
             if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.QUEUED) {
+                val barModifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(50))
                 if (progress >= 0f) {
                     LinearProgressIndicator(
                         progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        modifier = barModifier,
                         color = MaterialTheme.colorScheme.tertiary
                     )
                 } else {
                     LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth().height(3.dp),
+                        modifier = barModifier,
                         color = MaterialTheme.colorScheme.tertiary
                     )
                 }
@@ -288,10 +478,13 @@ private fun DownloadRowCard(
                 val statusText = when (status) {
                     DownloadStatus.QUEUED -> "Queued"
                     DownloadStatus.DOWNLOADING -> {
-                        if (item.totalBytes > 0) {
-                            "${(progress * 100).toInt()}% · ${FileDownloadManager.formatBytes(item.bytesDownloaded)}"
-                        } else {
-                            "Downloading · ${FileDownloadManager.formatBytes(item.bytesDownloaded)}"
+                        when {
+                            displayPercent != null && item.bytesDownloaded > 0 ->
+                                "$displayPercent% · ${FileDownloadManager.formatBytes(item.bytesDownloaded)}"
+                            displayPercent != null -> "$displayPercent%"
+                            item.bytesDownloaded > 0 ->
+                                "Downloading · ${FileDownloadManager.formatBytes(item.bytesDownloaded)}"
+                            else -> "Starting…"
                         }
                     }
                     DownloadStatus.COMPLETED -> "Completed"
@@ -311,6 +504,21 @@ private fun DownloadRowCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 when (status) {
+                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> {
+                        TextButton(
+                            onClick = onCancel,
+                            modifier = Modifier.testTag("download_cancel_${item.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Cancel", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                     DownloadStatus.COMPLETED -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = onShare) {
@@ -342,7 +550,6 @@ private fun DownloadRowCard(
                             Text("Retry")
                         }
                     }
-                    else -> Unit
                 }
             }
         }

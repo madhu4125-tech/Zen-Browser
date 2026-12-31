@@ -422,6 +422,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun toggleReaderTranslation() = translationController.toggleReaderTranslation()
 
     // Downloads
+    val liveVideoProgress: StateFlow<Map<Long, Int>> = app.ytDlpDownloader.liveProgress
     fun onDownloadRequest(prompt: PendingDownloadPrompt) = downloadsController.onDownloadRequest(prompt)
     fun dismissDownloadPrompt() = downloadsController.dismissDownloadPrompt()
     fun confirmPendingDownload(prompt: PendingDownloadPrompt) = downloadsController.confirmPendingDownload(prompt)
@@ -431,6 +432,13 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun clearVideoInspect() = downloadsController.clearVideoInspect()
     fun openDownloadFile(item: DownloadEntity) = downloadsController.openDownloadFile(item)
     fun shareDownloadFile(item: DownloadEntity) = downloadsController.shareDownloadFile(item)
+    fun cancelDownload(item: DownloadEntity) {
+        if (app.ytDlpDownloader.cancel(item.id)) {
+            emitMessage("Cancelling ${item.filename}…")
+        } else {
+            downloadsController.cancelDownload(item)
+        }
+    }
     fun retryDownload(item: DownloadEntity) = downloadsController.retryDownload(item)
     fun removeDownloadRecord(item: DownloadEntity) = downloadsController.removeDownloadRecord(item)
 

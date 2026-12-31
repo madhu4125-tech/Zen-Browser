@@ -120,7 +120,7 @@ class DownloadsController(
             val started = runCatching { launcher(video) }.isSuccess
             onEmitMessage(
                 if (started) {
-                    "${video.quality.label} download started. Use the notification to cancel."
+                    "${video.quality.label} download started. Track or cancel it in Downloads."
                 } else {
                     "Could not start the download service. Keep the app open and try again."
                 }
@@ -193,6 +193,14 @@ class DownloadsController(
                     onFailure = { it.message ?: "Retry failed." }
                 )
             )
+        }
+    }
+
+    fun cancelDownload(item: DownloadEntity) {
+        scope.launch(Dispatchers.IO) {
+            if (fileDownloadManager.cancelDownload(item)) {
+                onEmitMessage("Cancelled ${item.filename}")
+            }
         }
     }
 

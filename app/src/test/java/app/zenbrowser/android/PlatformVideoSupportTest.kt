@@ -86,6 +86,11 @@ class PlatformVideoSupportTest {
     fun everyQualityPresetHasASelectorAndOnlyAudioIsAudioOnly() {
         assertTrue(VideoQuality.entries.all { it.formatSelector.isNotBlank() })
         assertTrue(VideoQuality.AUDIO_MP3.audioOnly)
-        assertEquals(1, VideoQuality.entries.count { it.audioOnly })
+        assertTrue(VideoQuality.AUDIO_M4A.audioOnly)
+        assertTrue(VideoQuality.AUDIO_OPUS.audioOnly)
+        assertEquals(
+            setOf(VideoQuality.AUDIO_M4A, VideoQuality.AUDIO_OPUS, VideoQuality.AUDIO_MP3),
+            VideoQuality.entries.filter { it.audioOnly }.toSet()
+        )
     }
 }

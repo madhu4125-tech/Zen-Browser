@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.outlined.Add
@@ -75,6 +79,7 @@ import app.zenbrowser.android.passwords.PasswordMeta
 import app.zenbrowser.android.passwords.VaultSession
 import app.zenbrowser.android.ui.theme.VaultMonoFamily
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun PasswordVaultScreen(
     entries: List<PasswordMeta>,
@@ -468,7 +473,10 @@ fun PasswordVaultScreen(
             onDismissRequest = { showVaultSettingsDialog = false },
             title = { Text("Vault & autofill settings", style = MaterialTheme.typography.headlineSmall) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Hardware-backed biometric lock", style = MaterialTheme.typography.titleSmall)
                         Text(
@@ -480,7 +488,10 @@ fun PasswordVaultScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("Auto-clear clipboard", style = MaterialTheme.typography.titleSmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             listOf(15, 30, 60, 0).forEach { sec ->
                                 FilterChip(
                                     selected = clipboardClearSeconds == sec,
@@ -499,12 +510,19 @@ fun PasswordVaultScreen(
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("System Autofill service", style = MaterialTheme.typography.titleSmall)
                         OutlinedButton(onClick = {
-                            runCatching {
+                            val opened = runCatching {
                                 context.startActivity(
                                     Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
                                         data = Uri.parse("package:${context.packageName}")
                                     }
                                 )
+                            }.isSuccess
+                            if (!opened) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not open Android Autofill settings.",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         }) {
                             Text("Open Android Autofill Settings")

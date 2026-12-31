@@ -66,7 +66,11 @@ class VideoDownloadService : Service() {
         when (intent?.action) {
             ACTION_START -> enqueue(intent)
             ACTION_CANCEL -> cancelCurrent()
-            else -> if (pending.get() == 0) stopSelf()
+            else -> {
+                if (pending.get() == 0) {
+                    promoteBrieflyAndStop()
+                }
+            }
         }
         return START_NOT_STICKY
     }
@@ -78,10 +82,21 @@ class VideoDownloadService : Service() {
         super.onDestroy()
     }
 
+    private fun promoteBrieflyAndStop() {
+        ServiceCompat.startForeground(
+            this,
+            ONGOING_NOTIFICATION_ID,
+            buildProgressNotification("", percent = -1, waiting = 0),
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+        )
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     private fun enqueue(intent: Intent) {
         val video = videoFromIntent(intent)
         if (video == null) {
-            if (pending.get() == 0) stopSelf()
+            if (pending.get() == 0) promoteBrieflyAndStop()
             return
         }
 
@@ -188,7 +203,7 @@ class VideoDownloadService : Service() {
         )
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Downloading YouTube video")
+            .setContentTitle("Downloading video")
             .setContentText(text)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -215,7 +230,7 @@ class VideoDownloadService : Service() {
     private fun postFailed(message: String?) {
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_notify_error)
-            .setContentTitle("YouTube download failed")
+            .setContentTitle("Video download failed")
             .setContentText(message?.takeIf { it.isNotBlank() } ?: "Something went wrong.")
             .setStyle(
                 NotificationCompat.BigTextStyle()

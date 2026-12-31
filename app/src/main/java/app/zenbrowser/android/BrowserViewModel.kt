@@ -63,7 +63,6 @@ enum class SecondaryScreen {
     HISTORY,
     PRIVACY,
     SETTINGS,
-    VIDEO_DOWNLOADER,
     VIEW_SOURCE,
     CRASH_LOGS,
     ABOUT
@@ -250,7 +249,9 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         _selectedSettingsCategory.value = null
         _currentDestination.value = destination
         if (destination == PrimaryDestination.HOME) {
-            if (!wasSecondary && !wasDifferentPrimary && tabsController.activeTab?.isBlank == false) {
+            if (wasDifferentPrimary && tabsController.activeTab?.isBlank == false) {
+                _showHomeOverlay.value = false
+            } else if (!wasSecondary && !wasDifferentPrimary && tabsController.activeTab?.isBlank == false) {
                 // Tapping Home while already browsing toggles between the loaded page and Home dashboard
                 _showHomeOverlay.value = !_showHomeOverlay.value
             }
@@ -305,20 +306,16 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
         }
         if (_currentDestination.value == PrimaryDestination.HOME) {
             val active = tabsController.activeTab
-            if (_showHomeOverlay.value && active?.isBlank == false) {
-                _showHomeOverlay.value = false
-                return true
+            if (_showHomeOverlay.value || active?.isBlank != false) {
+                return false
             }
-            val wv = active?.let { webViewPool.getExisting(it.id) }
+            val wv = webViewPool.getExisting(active.id)
             if (wv != null && wv.canGoBack()) {
                 wv.goBack()
                 return true
             }
-            if (active?.isBlank == false && !_showHomeOverlay.value) {
-                _showHomeOverlay.value = true
-                return true
-            }
-            return false
+            _showHomeOverlay.value = true
+            return true
         }
         _currentDestination.value = PrimaryDestination.HOME
         return true
@@ -433,14 +430,22 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun openDownloadFile(item: DownloadEntity) = downloadsController.openDownloadFile(item)
     fun shareDownloadFile(item: DownloadEntity) = downloadsController.shareDownloadFile(item)
     fun cancelDownload(item: DownloadEntity) {
-        if (app.ytDlpDownloader.cancel(item.id)) {
+        if (app.ytDlpDownloader.cancel(item.id) || app.hlsDownloader.cancel(item.id)) {
             emitMessage("Cancelling ${item.filename}…")
         } else {
             downloadsController.cancelDownload(item)
         }
     }
     fun retryDownload(item: DownloadEntity) = downloadsController.retryDownload(item)
-    fun removeDownloadRecord(item: DownloadEntity) = downloadsController.removeDownloadRecord(item)
+    fun removeDownloadRecord(item: DownloadEntity) {
+        val isActive = item.status == app.zenbrowser.android.data.DownloadStatus.DOWNLOADING.name ||
+            item.status == app.zenbrowser.android.data.DownloadStatus.QUEUED.name
+        if (isActive) {
+            app.ytDlpDownloader.cancel(item.id)
+            app.hlsDownloader.cancel(item.id)
+        }
+        downloadsController.removeDownloadRecord(item)
+    }
 
     // Vault
     val unlockedAutofill: StateFlow<UnlockedAutofillState?> =
@@ -643,7 +648,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun copyPageSource() {
         val source = _pageSourceText.value
         if (source.isNotEmpty()) {
-            vaultController.copyPlainText("Page source", source.take(250_000))
+            vaultController.copyPlainText("Page source", source.take(250_000), toastMessage = "Page source copied.")
         }
     }
 

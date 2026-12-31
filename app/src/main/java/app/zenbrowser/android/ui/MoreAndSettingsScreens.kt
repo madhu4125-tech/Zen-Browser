@@ -1,7 +1,5 @@
 package app.zenbrowser.android.ui
 
-import android.content.Intent
-import android.provider.Settings
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -148,7 +146,7 @@ fun MoreScreen(
                     MoreRow(
                         icon = Icons.Outlined.Settings,
                         title = "Settings",
-                        subtitle = "Appearance, translation, vault & browsing",
+                        subtitle = "Appearance, search, privacy & browsing",
                         tag = "more_settings",
                         onClick = { onOpen(SecondaryScreen.SETTINGS) }
                     )

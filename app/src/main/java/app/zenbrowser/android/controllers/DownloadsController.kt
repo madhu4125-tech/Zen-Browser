@@ -113,8 +113,8 @@ class DownloadsController(
 
     fun downloadVideo(video: DetectedVideo) {
         val active = tabManager.activeTab
-        val referer = active?.url?.takeIf { it.isNotBlank() }
         val includeCookies = active?.isIncognito != true
+        val referer = if (includeCookies) active?.url?.takeIf { it.isNotBlank() } else null
         val launcher = platformDownloadLauncher
         if (video.requiresExtractor && launcher != null) {
             val started = runCatching { launcher(video) }.isSuccess
@@ -173,6 +173,24 @@ class DownloadsController(
     }
 
     fun retryDownload(item: DownloadEntity) {
+        val isExtractorVideo = item.kind == DownloadKind.VIDEO.name &&
+            app.zenbrowser.android.downloads.PlatformVideoSupport.isSupported(item.url)
+        val isHls = item.kind == DownloadKind.VIDEO.name &&
+            item.url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
+        if (isExtractorVideo || isHls) {
+            scope.launch(Dispatchers.IO) { fileDownloadManager.removeRecord(item) }
+            downloadVideo(
+                DetectedVideo(
+                    url = item.url,
+                    filename = item.filename,
+                    sourceDomain = item.sourceDomain,
+                    formatLabel = if (isHls) "HLS" else "Video",
+                    isStreamPlaylist = isHls,
+                    requiresExtractor = isExtractorVideo
+                )
+            )
+            return
+        }
         val active = tabManager.activeTab
         val includeCookies = active?.isIncognito != true
         scope.launch {
@@ -206,7 +224,9 @@ class DownloadsController(
 
     fun removeDownloadRecord(item: DownloadEntity) {
         scope.launch(Dispatchers.IO) {
-            fileDownloadManager.removeRecord(item)
+            val isActive = item.status == app.zenbrowser.android.data.DownloadStatus.DOWNLOADING.name ||
+                item.status == app.zenbrowser.android.data.DownloadStatus.QUEUED.name
+            fileDownloadManager.removeRecord(item, deleteSystemEntry = isActive)
         }
     }
 }

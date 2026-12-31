@@ -29,6 +29,8 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.DesktopWindows
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Key
@@ -66,6 +68,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -371,7 +374,7 @@ fun BrowserScreen(
                                     DropdownMenuItem(
                                         text = { Text("View page source") },
                                         leadingIcon = {
-                                            Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+                                            Icon(Icons.Outlined.Code, contentDescription = null)
                                         },
                                         onClick = {
                                             showOverflowMenu = false
@@ -454,7 +457,7 @@ fun BrowserScreen(
                                 DropdownMenuItem(
                                     text = { Text("Copy link") },
                                     leadingIcon = {
-                                        Icon(Icons.Outlined.Shield, contentDescription = null)
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = null)
                                     },
                                     onClick = {
                                         showOverflowMenu = false
@@ -491,16 +494,23 @@ fun BrowserScreen(
                         .testTag("browser_find_bar"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    DisposableEffect(showFindBar, tab.id) {
+                        val wv = viewModel.webViewPool.getExisting(tab.id)
+                        wv?.setFindListener { activeOrdinal, numberOfMatches, _ ->
+                            findActiveIndex = if (numberOfMatches > 0) activeOrdinal + 1 else 0
+                            findTotalMatches = numberOfMatches
+                        }
+                        onDispose {
+                            wv?.setFindListener(null)
+                            wv?.clearMatches()
+                        }
+                    }
                     OutlinedTextField(
                         value = findQuery,
                         onValueChange = { query ->
                             findQuery = query
                             val wv = viewModel.webViewPool.getExisting(tab.id)
                             if (wv != null) {
-                                wv.setFindListener { activeOrdinal, numberOfMatches, _ ->
-                                    findActiveIndex = if (numberOfMatches > 0) activeOrdinal + 1 else 0
-                                    findTotalMatches = numberOfMatches
-                                }
                                 if (query.isEmpty()) {
                                     wv.clearMatches()
                                     findActiveIndex = 0
@@ -529,14 +539,14 @@ fun BrowserScreen(
                     IconButton(
                         onClick = { viewModel.webViewPool.getExisting(tab.id)?.findNext(false) },
                         enabled = findTotalMatches > 0,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(Icons.Rounded.KeyboardArrowUp, contentDescription = "Previous match", modifier = Modifier.size(20.dp))
                     }
                     IconButton(
                         onClick = { viewModel.webViewPool.getExisting(tab.id)?.findNext(true) },
                         enabled = findTotalMatches > 0,
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Next match", modifier = Modifier.size(20.dp))
                     }
@@ -548,7 +558,7 @@ fun BrowserScreen(
                             findTotalMatches = 0
                             showFindBar = false
                         },
-                        modifier = Modifier.size(34.dp)
+                        modifier = Modifier.size(40.dp)
                     ) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close find bar", modifier = Modifier.size(18.dp))
                     }
@@ -724,7 +734,7 @@ fun BrowserScreen(
                         IconButton(
                             onClick = { viewModel.toggleUnlockedAutofillPasswordVisibility() },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(40.dp)
                                 .testTag("browser_autofill_toggle_password")
                         ) {
                             Icon(
@@ -749,7 +759,7 @@ fun BrowserScreen(
                                 dismissedAutofillDomain = tab.domain
                                 viewModel.clearUnlockedAutofill(tab.id)
                             },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
@@ -798,7 +808,7 @@ fun BrowserScreen(
                         }
                         IconButton(
                             onClick = { dismissedAutofillDomain = tab.domain },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,

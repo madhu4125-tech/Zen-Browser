@@ -156,7 +156,7 @@ class BrowserWebViewPool(
                         contentDisposition = contentDisposition,
                         mimeType = mimeType,
                         contentLength = contentLength,
-                        referer = currentUrlRef.get().takeIf { it.isNotBlank() },
+                        referer = if (tab.isIncognito) null else currentUrlRef.get().takeIf { it.isNotBlank() },
                         includeCookies = !tab.isIncognito
                     )
                 )
@@ -489,6 +489,9 @@ class BrowserWebViewPool(
                     el.dispatchEvent(new Event('change', { bubbles: true }));
                     return true;
                   }
+                  var isEditable = function(el) {
+                    return el && !el.disabled && !el.readOnly && isVisible(el);
+                  };
                   var passFields = Array.prototype.slice.call(document.querySelectorAll('input[type="password"]'));
                   var passField = passFields.find(isVisible) || passFields[0] || null;
                   if (passField) {
@@ -496,7 +499,7 @@ class BrowserWebViewPool(
                     var userCandidates = Array.prototype.slice.call(
                       form.querySelectorAll('input[type="email"], input[autocomplete*="username" i], input[autocomplete*="email" i], input[name*="user" i], input[name*="email" i], input[name*="login" i], input[id*="email" i], input[id*="user" i], input[type="text"]')
                     );
-                    var userField = userCandidates.find(isVisible) || userCandidates[0] || null;
+                    var userField = userCandidates.find(isEditable) || null;
                     var filledUser = setVal(userField, u);
                     var filledPass = setVal(passField, p);
                     if (filledUser && filledPass) return "both";
@@ -506,7 +509,7 @@ class BrowserWebViewPool(
                   var step1Candidates = Array.prototype.slice.call(
                     document.querySelectorAll('input[type="email"], input[autocomplete*="username" i], input[autocomplete*="email" i], input[name*="email" i], input[name*="user" i], input[name*="login" i], input[id*="email" i], input[id*="user" i]')
                   );
-                  var step1User = step1Candidates.find(isVisible) || step1Candidates[0] || null;
+                  var step1User = step1Candidates.find(isEditable) || null;
                   if (step1User && setVal(step1User, u)) {
                     return "username";
                   }
@@ -633,10 +636,6 @@ class BrowserWebViewPool(
             } catch (_: Exception) {
                 return ExternalOpenResult.NO_APP_FOUND
             }
-        }
-
-        fun applyTranslationStateOnResume(tabState: BrowserTabState): TranslationUiState {
-            return tabState.translationState
         }
     }
 }

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,22 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.MoreHoriz
-import androidx.compose.material.icons.outlined.Public
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -48,11 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.zenbrowser.android.PrimaryDestination
+import app.zenbrowser.android.downloads.VideoQuality
 
 @Composable
 fun FloatingBottomNavBar(
@@ -154,10 +156,12 @@ fun TabCountBadge(
     } else {
         MaterialTheme.colorScheme.onSurface
     }
+    val labelText = "$count open tab${if (count == 1) "" else "s"}"
     Box(
         modifier = modifier
-            .size(30.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .size(40.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .semantics { contentDescription = labelText }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = ripple(bounded = true),
@@ -183,6 +187,33 @@ fun TabCountBadge(
     }
 }
 
+/**
+ * Quality picker for extractor-based videos. Scrolls horizontally so it fits
+ * narrow phones and the bottom sheet without wrapping.
+ */
+@Composable
+fun VideoQualityChips(
+    selected: VideoQuality,
+    onSelect: (VideoQuality) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        VideoQuality.entries.forEach { quality ->
+            FilterChip(
+                selected = quality == selected,
+                onClick = { onSelect(quality) },
+                label = { Text(quality.label) },
+                modifier = Modifier.testTag("video_quality_${quality.name.lowercase()}")
+            )
+        }
+    }
+}
+
 @Composable
 private fun NavItem(
     label: String,
@@ -191,7 +222,6 @@ private fun NavItem(
     selectedIcon: ImageVector,
     badgeText: String? = null,
     tag: String,
-    tintOverride: androidx.compose.ui.graphics.Color? = null,
     onClick: () -> Unit
 ) {
     val bgColor by animateColorAsState(
@@ -200,10 +230,10 @@ private fun NavItem(
         label = "nav_bg"
     )
     val contentColor by animateColorAsState(
-        targetValue = when {
-            tintOverride != null -> tintOverride
-            selected -> MaterialTheme.colorScheme.onPrimaryContainer
-            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        targetValue = if (selected) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = spring(stiffness = 500f),
         label = "nav_fg"

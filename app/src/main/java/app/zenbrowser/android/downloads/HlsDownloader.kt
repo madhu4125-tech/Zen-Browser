@@ -49,6 +49,11 @@ class HlsDownloader(
         .followRedirects(true)
         .build()
 ) {
+    private val cancelRequested: MutableSet<Long> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    fun cancel(rowId: Long): Boolean {
+        return cancelRequested.add(rowId)
+    }
 
     suspend fun downloadHlsStream(
         playlistUrl: String,
@@ -118,6 +123,7 @@ class HlsDownloader(
 
             outStream.use { output ->
                 for ((index, segmentUrl) in allUrls.withIndex()) {
+                    if (entityId in cancelRequested) throw DownloadCancelledException()
                     val req = buildRequest(segmentUrl, safeReferer, includeCookies, userAgent)
                     client.newCall(req).execute().use { response ->
                         if (!response.isSuccessful) {
@@ -126,6 +132,7 @@ class HlsDownloader(
                         val body = response.body ?: throw IllegalStateException("Empty segment response.")
                         body.byteStream().use { input ->
                             while (true) {
+                                if (entityId in cancelRequested) throw DownloadCancelledException()
                                 val read = input.read(buffer)
                                 if (read == -1) break
                                 totalWritten += read
@@ -155,6 +162,7 @@ class HlsDownloader(
                 output.flush()
             }
 
+            if (entityId in cancelRequested) throw DownloadCancelledException()
             finalizeOutputTarget(pendingMediaUri)
             pendingMediaUri = null
 
@@ -175,18 +183,25 @@ class HlsDownloader(
             legacyFile?.let { f ->
                 runCatching { if (f.exists()) f.delete() }
             }
-            val msg = t.message?.takeIf { it.isNotBlank() } ?: "HLS stream download failed."
+            val wasCancelled = t is DownloadCancelledException || (entityId != null && entityId in cancelRequested)
+            val msg = if (wasCancelled) "Cancelled" else (t.message?.takeIf { it.isNotBlank() } ?: "HLS stream download failed.")
             currentEntity?.let { entity ->
                 runCatching {
                     repository.updateDownload(
                         entity.copy(
-                            status = DownloadStatus.FAILED.name,
+                            status = if (wasCancelled) DownloadStatus.CANCELLED.name else DownloadStatus.FAILED.name,
                             errorMessage = msg
                         )
                     )
                 }
             }
-            Result.failure(IllegalStateException(msg, t))
+            if (wasCancelled) {
+                Result.failure(DownloadCancelledException())
+            } else {
+                Result.failure(IllegalStateException(msg, t))
+            }
+        } finally {
+            if (entityId != null) cancelRequested.remove(entityId)
         }
     }
 

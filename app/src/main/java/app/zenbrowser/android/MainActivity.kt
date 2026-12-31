@@ -60,7 +60,6 @@ import app.zenbrowser.android.ui.PrivacyScreen
 import app.zenbrowser.android.ui.ReadingScreen
 import app.zenbrowser.android.ui.SettingsScreen
 import app.zenbrowser.android.ui.TabScreen
-import app.zenbrowser.android.ui.VideoDownloaderScreen
 import app.zenbrowser.android.ui.theme.BrowserTheme
 
 class MainActivity : FragmentActivity() {
@@ -374,21 +373,6 @@ class MainActivity : FragmentActivity() {
                                     onRemoveSiteOverride = viewModel::removeSiteOverride,
                                     onOpenAbout = { viewModel.openSecondary(SecondaryScreen.ABOUT) },
                                     onBack = { viewModel.navigateBack() }
-                                )
-
-                                SecondaryScreen.VIDEO_DOWNLOADER -> VideoDownloaderScreen(
-                                    inspectState = videoInspectState,
-                                    isInspecting = isInspectingVideo,
-                                    onInspectUrl = viewModel::inspectManualVideoUrl,
-                                    onDownload = { video ->
-                                        viewModel.downloadVideo(video)
-                                        viewModel.clearVideoInspect()
-                                        viewModel.navigatePrimary(PrimaryDestination.DOWNLOADS)
-                                    },
-                                    onBack = {
-                                        viewModel.clearVideoInspect()
-                                        viewModel.navigateBack()
-                                    }
                                 )
 
                                 SecondaryScreen.VIEW_SOURCE -> app.zenbrowser.android.ui.PageSourceScreen(

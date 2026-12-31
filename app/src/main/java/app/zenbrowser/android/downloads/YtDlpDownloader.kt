@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -198,6 +198,7 @@ class YtDlpDownloader(
             workDir = dir
 
             var lastEmit = 0L
+            var pendingDbUpdate: kotlinx.coroutines.Job? = null
             val onProgressLine: (Float, String) -> Unit = { percent, line ->
                 if (percent >= 0f) {
                     val pct = percent.toInt().coerceIn(0, 100)
@@ -211,11 +212,14 @@ class YtDlpDownloader(
                     lastEmit = now
                     val total = PlatformVideoSupport.parseTotalBytes(line) ?: active.totalBytes
                     val done = if (total > 0) (total * (percent / 100f)).toLong() else active.bytesDownloaded
-                    active = active.copy(bytesDownloaded = done, totalBytes = total)
-                    entity = active
-                    // The callback runs on the library's reader thread, so a blocking write is safe
-                    // and keeps updates strictly ordered before the final COMPLETED state.
-                    runBlocking { repository.updateDownload(active) }
+                    val snapshot = active.copy(bytesDownloaded = done, totalBytes = total)
+                    active = snapshot
+                    entity = snapshot
+                    if (pendingDbUpdate?.isActive != true) {
+                        pendingDbUpdate = kotlinx.coroutines.CoroutineScope(Dispatchers.IO).launch {
+                            runCatching { repository.updateDownload(snapshot) }
+                        }
+                    }
                 }
             }
 
@@ -239,6 +243,7 @@ class YtDlpDownloader(
             }
             // A cancelled process can exit without an exception; never publish a partial file.
             if (rowId in cancelRequested) throw DownloadCancelledException()
+            pendingDbUpdate?.cancel()
 
             val produced = dir.listFiles()
                 ?.filter { it.isFile && !it.name.endsWith(".part") && !it.name.endsWith(".ytdl") && !it.name.endsWith(".temp") }

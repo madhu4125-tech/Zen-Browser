@@ -48,7 +48,9 @@ class TranslationController(
     val downloadedModels: StateFlow<Set<String>> = _downloadedModels.asStateFlow()
 
     private val autoTranslateAttemptedUrls = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val translationJobsByTab = HashMap<String, Job>()
+    private val translationJobsByTab = java.util.concurrent.ConcurrentHashMap<String, Job>()
+    private var readerExtractionJob: Job? = null
+    @Volatile private var activeExtractionUrl: String? = null
 
     fun clearAttempted(tabId: String, url: String) {
         autoTranslateAttemptedUrls.remove("$tabId:$url")
@@ -63,6 +65,8 @@ class TranslationController(
     fun cancelAll() {
         translationJobsByTab.values.forEach { it.cancel() }
         translationJobsByTab.clear()
+        readerExtractionJob?.cancel()
+        readerExtractionJob = null
         autoTranslateAttemptedUrls.clear()
     }
 
@@ -153,9 +157,7 @@ class TranslationController(
         }
         translationJobsByTab[tabId] = job
         job.invokeOnCompletion {
-            if (translationJobsByTab[tabId] === job) {
-                translationJobsByTab.remove(tabId)
-            }
+            translationJobsByTab.remove(tabId, job)
         }
     }
 
@@ -188,13 +190,17 @@ class TranslationController(
     }
 
     fun extractArticleForActiveTab() {
+        readerExtractionJob?.cancel()
+        readerExtractionJob = null
         val tab = tabManager.activeTab ?: return
         val wv = webViewPool.getExisting(tab.id)
         if (wv == null || tab.url.isBlank()) {
+            activeExtractionUrl = null
             _readerArticle.value = null
             _isLoadingReader.value = false
             return
         }
+        activeExtractionUrl = tab.url
         _isLoadingReader.value = true
         _readerTranslated.value = null
         _readerShowingTranslated.value = false
@@ -203,10 +209,16 @@ class TranslationController(
     }
 
     fun handleExtractedArticle(originUrl: String, jsonPayload: String) {
-        scope.launch {
+        val expectedUrl = activeExtractionUrl
+        if (expectedUrl != null && !SearchHandler.isExactOriginMatch(expectedUrl, originUrl)) {
+            return
+        }
+        readerExtractionJob?.cancel()
+        readerExtractionJob = scope.launch {
             val article = withContext(Dispatchers.Default) {
                 PageTranslator.parseArticle(originUrl, jsonPayload)
             }
+            if (activeExtractionUrl != expectedUrl) return@launch
             _readerArticle.value = article
             _isLoadingReader.value = false
             if (article != null && article.paragraphs.isNotEmpty()) {

@@ -206,10 +206,10 @@ class VaultController(
         }
     }
 
-    fun copyPlainText(label: String, text: String) {
+    fun copyPlainText(label: String, text: String, toastMessage: String = "Link copied to clipboard.") {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
-        onEmitMessage("Link copied to clipboard.")
+        onEmitMessage(toastMessage)
     }
 
     fun copySensitiveText(label: String, secret: String) {
@@ -284,6 +284,7 @@ class VaultController(
 
     fun deleteCredential(id: Long) {
         if (_revealedCredentialId.value == id) lockMemory()
+        if (_unlockedAutofill.value?.meta?.id == id) clearUnlockedAutofill()
         scope.launch(Dispatchers.IO) {
             passwordRepo.deleteById(id)
             onEmitMessage("Credential removed.")

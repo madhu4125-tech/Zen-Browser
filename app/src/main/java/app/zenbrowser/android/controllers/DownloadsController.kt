@@ -174,7 +174,7 @@ class DownloadsController(
 
     fun retryDownload(item: DownloadEntity) {
         val isExtractorVideo = item.kind == DownloadKind.VIDEO.name &&
-            app.zenbrowser.android.downloads.PlatformVideoSupport.isSupported(item.url)
+            app.zenbrowser.android.downloads.PlatformVideoSupport.isSupportedPage(item.url)
         val isHls = item.kind == DownloadKind.VIDEO.name &&
             item.url.substringBefore('?').substringBefore('#').endsWith(".m3u8", ignoreCase = true)
         if (isExtractorVideo || isHls) {
@@ -183,6 +183,7 @@ class DownloadsController(
                 DetectedVideo(
                     url = item.url,
                     filename = item.filename,
+                    mimeType = item.mimeType.ifBlank { if (isHls) "application/vnd.apple.mpegurl" else "video/mp4" },
                     sourceDomain = item.sourceDomain,
                     formatLabel = if (isHls) "HLS" else "Video",
                     isStreamPlaylist = isHls,

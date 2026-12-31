@@ -20,6 +20,7 @@ import app.zenbrowser.android.controllers.VaultController
 import app.zenbrowser.android.data.BookmarkEntity
 import app.zenbrowser.android.data.BrowserPreferences
 import app.zenbrowser.android.data.DownloadEntity
+import app.zenbrowser.android.data.DownloadStatus
 import app.zenbrowser.android.data.HistoryEntity
 import app.zenbrowser.android.data.SearchHistoryEntity
 import app.zenbrowser.android.data.SiteOverrideStore
@@ -438,8 +439,8 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     }
     fun retryDownload(item: DownloadEntity) = downloadsController.retryDownload(item)
     fun removeDownloadRecord(item: DownloadEntity) {
-        val isActive = item.status == app.zenbrowser.android.data.DownloadStatus.DOWNLOADING.name ||
-            item.status == app.zenbrowser.android.data.DownloadStatus.QUEUED.name
+        val isActive = item.status == DownloadStatus.DOWNLOADING.name ||
+            item.status == DownloadStatus.QUEUED.name
         if (isActive) {
             app.ytDlpDownloader.cancel(item.id)
             app.hlsDownloader.cancel(item.id)

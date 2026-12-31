@@ -226,7 +226,8 @@ class MainActivity : FragmentActivity() {
                 enabled = customFullscreenView != null ||
                     secondary != SecondaryScreen.NONE ||
                     settingsCategory != null ||
-                    primary != PrimaryDestination.HOME
+                    primary != PrimaryDestination.HOME ||
+                    (!showHomeOverlay && !activeTab.isBlank)
             ) {
                 if (customFullscreenView != null) {
                     exitFullscreen()

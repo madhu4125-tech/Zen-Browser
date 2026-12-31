@@ -21,6 +21,8 @@ import app.zenbrowser.android.data.BrowserPreferences
 import app.zenbrowser.android.data.DownloadEntity
 import app.zenbrowser.android.data.HistoryEntity
 import app.zenbrowser.android.data.SearchHistoryEntity
+import app.zenbrowser.android.data.SiteOverrideStore
+import app.zenbrowser.android.data.SitePrivacyOverride
 import app.zenbrowser.android.data.ThemeMode
 import app.zenbrowser.android.diagnostics.CrashLogEntry
 import app.zenbrowser.android.diagnostics.CrashLogManager
@@ -607,14 +609,14 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun setHttpsOnlyMode(v: Boolean) = viewModelScope.launch { prefsRepo.setHttpsOnlyMode(v) }
     fun setSendGpcAndDnt(v: Boolean) = viewModelScope.launch { prefsRepo.setSendGpcAndDnt(v) }
 
-    fun setSiteOverride(domain: String, override: app.zenbrowser.android.data.SitePrivacyOverride) {
+    fun setSiteOverride(domain: String, override: SitePrivacyOverride) {
         viewModelScope.launch {
             prefsRepo.setSiteOverride(domain, override)
             val active = tabsController.activeTab
             if (active != null && active.domain.equals(domain.removePrefix("www."), ignoreCase = true)) {
                 webViewPool.getExisting(active.id)?.let { wv ->
                     val updatedPrefs = preferences.value.copy(
-                        siteOverridesJson = app.zenbrowser.android.data.SiteOverrideStore.withOverride(
+                        siteOverridesJson = SiteOverrideStore.withOverride(
                             preferences.value.siteOverridesJson,
                             domain,
                             override
@@ -641,7 +643,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (active != null && active.domain.equals(domain.removePrefix("www."), ignoreCase = true)) {
                 webViewPool.getExisting(active.id)?.let { wv ->
                     val updatedPrefs = preferences.value.copy(
-                        siteOverridesJson = app.zenbrowser.android.data.SiteOverrideStore.withoutOverride(
+                        siteOverridesJson = SiteOverrideStore.withoutOverride(
                             preferences.value.siteOverridesJson,
                             domain
                         )

@@ -29,9 +29,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
+data class UnlockedAutofillState(
+    val tabId: String,
+    val meta: PasswordMeta,
+    val password: String,
+    val lastFillResult: String,
+    val revealPassword: Boolean = false
+)
+
 /**
  * Coordinates the encrypted Password Vault, short-lived cryptographic [VaultSession] operations,
- * clipboard auto-clear, Chrome CSV import preview, and passphrase-encrypted backup export/import.
+ * single-auth two-step autofill state, clipboard auto-clear, Chrome CSV import preview, and
+ * passphrase-encrypted backup export/import.
  */
 class VaultController(
     private val context: Context,
@@ -48,6 +57,9 @@ class VaultController(
     private val _revealedPasswordText = MutableStateFlow<String?>(null)
     val revealedPasswordText: StateFlow<String?> = _revealedPasswordText.asStateFlow()
 
+    private val _unlockedAutofill = MutableStateFlow<UnlockedAutofillState?>(null)
+    val unlockedAutofill: StateFlow<UnlockedAutofillState?> = _unlockedAutofill.asStateFlow()
+
     private val _csvPreviewItems = MutableStateFlow<List<ParsedChromeCredential>>(emptyList())
     val csvPreviewItems: StateFlow<List<ParsedChromeCredential>> = _csvPreviewItems.asStateFlow()
 
@@ -55,6 +67,7 @@ class VaultController(
     val pendingVaultPrefill: StateFlow<Pair<String, String>?> = _pendingVaultPrefill.asStateFlow()
 
     private var clipboardClearJob: Job? = null
+    private var autofillExpiryJob: Job? = null
 
     fun setPrefill(name: String, url: String) {
         _pendingVaultPrefill.value = name.trim() to url.trim()
@@ -67,6 +80,60 @@ class VaultController(
     fun lockMemory() {
         _revealedCredentialId.value = null
         _revealedPasswordText.value = null
+        clearUnlockedAutofill()
+    }
+
+    fun clearUnlockedAutofill(tabId: String? = null) {
+        val current = _unlockedAutofill.value ?: return
+        if (tabId == null || current.tabId == tabId) {
+            autofillExpiryJob?.cancel()
+            autofillExpiryJob = null
+            _unlockedAutofill.value = null
+        }
+    }
+
+    fun toggleUnlockedAutofillPasswordVisibility() {
+        _unlockedAutofill.update { current ->
+            current?.copy(revealPassword = !current.revealPassword)
+        }
+    }
+
+    private fun scheduleUnlockedAutofill(state: UnlockedAutofillState) {
+        _unlockedAutofill.value = state
+        autofillExpiryJob?.cancel()
+        autofillExpiryJob = scope.launch {
+            delay(AUTOFILL_UNLOCK_TTL_MS)
+            if (_unlockedAutofill.value?.tabId == state.tabId &&
+                _unlockedAutofill.value?.meta?.id == state.meta.id
+            ) {
+                _unlockedAutofill.value = null
+            }
+        }
+    }
+
+    fun fillWithUnlockedAutofill(): Boolean {
+        val state = _unlockedAutofill.value ?: return false
+        val activeTab = tabManager.activeTab ?: return false
+        if (activeTab.id != state.tabId) {
+            clearUnlockedAutofill()
+            return false
+        }
+        val activeOrigin = SearchHandler.extractOrigin(activeTab.url)
+        if (activeOrigin == null || !SearchHandler.isSafeCredentialOriginMatch(activeTab.url, state.meta.origin)) {
+            clearUnlockedAutofill(activeTab.id)
+            return false
+        }
+        val wv = webViewPool.getExisting(activeTab.id) ?: return false
+        BrowserWebViewPool.fillCredentialsSafely(wv, activeOrigin, state.meta.username, state.password) { result ->
+            scheduleUnlockedAutofill(state.copy(lastFillResult = result))
+            when (result) {
+                "both" -> onEmitMessage("Filled login for ${state.meta.username}")
+                "password" -> onEmitMessage("Filled password for ${state.meta.username}")
+                "username" -> onEmitMessage("Filled username. Tap Fill on the password step (no fingerprint needed).")
+                else -> onEmitMessage("No login fields found on this page yet.")
+            }
+        }
+        return true
     }
 
     fun revealCredential(id: Long, session: VaultSession) {
@@ -118,10 +185,21 @@ class VaultController(
             }
             val wv = webViewPool.getExisting(activeTab.id) ?: return@launch
             BrowserWebViewPool.fillCredentialsSafely(wv, activeOrigin, meta.username, plain) { result ->
+                // Keep this single credential unlocked briefly for this tab & site so
+                // two-step logins don't prompt for fingerprint twice and the user can peek at the password.
+                scheduleUnlockedAutofill(
+                    UnlockedAutofillState(
+                        tabId = activeTab.id,
+                        meta = meta,
+                        password = plain,
+                        lastFillResult = result,
+                        revealPassword = false
+                    )
+                )
                 when (result) {
                     "both" -> onEmitMessage("Filled login for ${meta.username}")
                     "password" -> onEmitMessage("Filled password for ${meta.username}")
-                    "username" -> onEmitMessage("Filled username for ${meta.username}. Tap Autofill again on the password step.")
+                    "username" -> onEmitMessage("Filled username. Tap Fill on the password step (no fingerprint needed).")
                     else -> onEmitMessage("No login fields found on this page yet.")
                 }
             }
@@ -375,5 +453,6 @@ class VaultController(
 
     companion object {
         private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024 // 10 MB
+        private const val AUTOFILL_UNLOCK_TTL_MS = 90_000L // 90 seconds
     }
 }

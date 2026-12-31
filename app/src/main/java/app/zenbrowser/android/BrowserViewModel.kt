@@ -15,6 +15,7 @@ import app.zenbrowser.android.browser.SearchHandler
 import app.zenbrowser.android.controllers.DownloadsController
 import app.zenbrowser.android.controllers.TabsController
 import app.zenbrowser.android.controllers.TranslationController
+import app.zenbrowser.android.controllers.UnlockedAutofillState
 import app.zenbrowser.android.controllers.VaultController
 import app.zenbrowser.android.data.BookmarkEntity
 import app.zenbrowser.android.data.BrowserPreferences
@@ -167,6 +168,7 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
             if (::translationControllerRef.isInitialized) {
                 translationControllerRef.cancelTabJob(tabId)
             }
+            vaultController.clearUnlockedAutofill(tabId)
         },
         onEmitMessage = ::emitMessage
     )
@@ -407,7 +409,12 @@ class BrowserViewModel(application: Application) : AndroidViewModel(application)
     fun removeDownloadRecord(item: DownloadEntity) = downloadsController.removeDownloadRecord(item)
 
     // Vault
+    val unlockedAutofill: StateFlow<UnlockedAutofillState?> =
+        vaultController.unlockedAutofill
     fun lockVaultMemory() = vaultController.lockMemory()
+    fun fillWithUnlockedAutofill(): Boolean = vaultController.fillWithUnlockedAutofill()
+    fun toggleUnlockedAutofillPasswordVisibility() = vaultController.toggleUnlockedAutofillPasswordVisibility()
+    fun clearUnlockedAutofill(tabId: String? = null) = vaultController.clearUnlockedAutofill(tabId)
     fun revealCredentialAfterAuth(id: Long, session: VaultSession) = vaultController.revealCredential(id, session)
     fun copyPasswordAfterAuth(id: Long, label: String, session: VaultSession) = vaultController.copyPassword(id, label, session)
     fun autofillActiveTabAfterAuth(meta: PasswordMeta, session: VaultSession) = vaultController.autofillActiveTab(meta, session)

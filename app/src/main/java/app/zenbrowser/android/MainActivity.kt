@@ -109,6 +109,7 @@ class MainActivity : FragmentActivity() {
             val pageSourceText by viewModel.pageSourceText.collectAsStateWithLifecycle()
             val pageSourceUrl by viewModel.pageSourceUrl.collectAsStateWithLifecycle()
             val isLoadingPageSource by viewModel.isLoadingPageSource.collectAsStateWithLifecycle()
+            val unlockedAutofill by viewModel.unlockedAutofill.collectAsStateWithLifecycle()
 
             var customFullscreenView by remember { mutableStateOf<View?>(null) }
             var customViewCallback by remember { mutableStateOf<WebChromeClient.CustomViewCallback?>(null) }
@@ -163,9 +164,13 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
-            // Block screenshots, screen recording, and recents previews while Password Vault or Private mode is active.
-            DisposableEffect(secondary, isViewingIncognito) {
-                if (secondary == SecondaryScreen.PASSWORD_VAULT || isViewingIncognito) {
+            // Block screenshots, screen recording, and recents previews while Password Vault,
+            // Private mode, or a revealed autofill password is visible.
+            DisposableEffect(secondary, isViewingIncognito, unlockedAutofill?.revealPassword) {
+                if (secondary == SecondaryScreen.PASSWORD_VAULT ||
+                    isViewingIncognito ||
+                    unlockedAutofill?.revealPassword == true
+                ) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 } else {
                     window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -417,6 +422,7 @@ class MainActivity : FragmentActivity() {
                                         isBookmarked = isBookmarked,
                                         pendingDownload = pendingDownload,
                                         showVideosSheet = showVideosSheet,
+                                        unlockedAutofill = unlockedAutofill,
                                         onGoHome = { viewModel.navigatePrimary(PrimaryDestination.HOME) },
                                         onOpenReader = { viewModel.openSecondary(SecondaryScreen.READING_MODE) },
                                         onShowFileChooser = onShowFileChooser,

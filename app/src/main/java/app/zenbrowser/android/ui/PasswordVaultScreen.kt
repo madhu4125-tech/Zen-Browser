@@ -1,6 +1,8 @@
 package app.zenbrowser.android.ui
 
+import android.content.Intent
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,11 +35,13 @@ import androidx.compose.material.icons.outlined.FileUpload
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,6 +61,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -93,9 +98,12 @@ fun PasswordVaultScreen(
     onCancelCsvImport: () -> Unit,
     onExportEncryptedBackup: (Uri, passphrase: String, session: VaultSession) -> Unit,
     onImportEncryptedBackup: (Uri, passphrase: String, session: VaultSession) -> Unit,
+    clipboardClearSeconds: Int = 30,
+    onSetClipboardClearSeconds: (Int) -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var editingMeta by remember { mutableStateOf<PasswordMeta?>(null) }
     var prefillName by remember { mutableStateOf("") }
@@ -104,6 +112,7 @@ fun PasswordVaultScreen(
     var pendingDeleteMeta by remember { mutableStateOf<PasswordMeta?>(null) }
     var showBackupExportDialog by remember { mutableStateOf(false) }
     var showBackupImportDialog by remember { mutableStateOf(false) }
+    var showVaultSettingsDialog by remember { mutableStateOf(false) }
     var pendingExportPassphrase by remember { mutableStateOf("") }
     var pendingImportPassphrase by remember { mutableStateOf("") }
 
@@ -183,6 +192,12 @@ fun PasswordVaultScreen(
                 style = MaterialTheme.typography.headlineMedium,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(
+                onClick = { showVaultSettingsDialog = true },
+                modifier = Modifier.testTag("vault_settings_button")
+            ) {
+                Icon(Icons.Outlined.Settings, contentDescription = "Vault & autofill settings")
+            }
             IconButton(
                 onClick = {
                     editingMeta = null
@@ -444,6 +459,63 @@ fun PasswordVaultScreen(
                 showBackupImportDialog = false
                 pendingImportPassphrase = pass
                 backupImportPicker.launch(arrayOf("application/json", "*/*"))
+            }
+        )
+    }
+
+    if (showVaultSettingsDialog) {
+        AlertDialog(
+            onDismissRequest = { showVaultSettingsDialog = false },
+            title = { Text("Vault & autofill settings", style = MaterialTheme.typography.headlineSmall) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Hardware-backed biometric lock", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "Always required (Class 3 / BIOMETRIC_STRONG with Keystore CryptoObject). Device PIN fallback is disabled to protect the encrypted vault key. Enrolling a new biometric invalidates the key for security.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Auto-clear clipboard", style = MaterialTheme.typography.titleSmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            listOf(15, 30, 60, 0).forEach { sec ->
+                                FilterChip(
+                                    selected = clipboardClearSeconds == sec,
+                                    onClick = { onSetClipboardClearSeconds(sec) },
+                                    label = { Text(if (sec == 0) "Off" else "${sec}s") }
+                                )
+                            }
+                        }
+                        Text(
+                            "Android limits clearing clipboard in the background on some OS versions.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("System Autofill service", style = MaterialTheme.typography.titleSmall)
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                    }
+                                )
+                            }
+                        }) {
+                            Text("Open Android Autofill Settings")
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVaultSettingsDialog = false }) {
+                    Text("Done")
+                }
             }
         )
     }

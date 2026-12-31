@@ -74,7 +74,6 @@ enum class SettingsCategory(val title: String, val subtitle: String) {
     SEARCH("Search", "Choose default search engine"),
     PRIVACY("Privacy", "Trackers, third-party cookies, Safe Browsing"),
     TRANSLATION("Translation", "On-device ML Kit models and auto-translate"),
-    PASSWORDS("Password Manager", "Hardware biometrics, clipboard timer, autofill"),
     DOWNLOADS("Downloads", "Confirmation and video media detection"),
     BROWSING("Browsing", "Desktop mode, tab restoration, JavaScript"),
     ABOUT("About", "Engine info, limitations, and release notes")

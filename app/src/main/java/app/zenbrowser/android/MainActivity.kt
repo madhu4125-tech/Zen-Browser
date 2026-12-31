@@ -313,6 +313,8 @@ class MainActivity : FragmentActivity() {
                                     onCancelCsvImport = viewModel::clearCsvPreview,
                                     onExportEncryptedBackup = viewModel::exportEncryptedBackupToUri,
                                     onImportEncryptedBackup = viewModel::importEncryptedBackupFromUri,
+                                    clipboardClearSeconds = preferences.autoClearClipboardSeconds,
+                                    onSetClipboardClearSeconds = viewModel::setAutoClearClipboardSeconds,
                                     onBack = { viewModel.navigateBack() }
                                 )
 
@@ -357,7 +359,6 @@ class MainActivity : FragmentActivity() {
                                     onSetAutoTranslate = viewModel::setAutoTranslate,
                                     onSetWifiOnlyModels = viewModel::setWifiOnlyModels,
                                     onDeleteModel = viewModel::deleteTranslationModel,
-                                    onSetClipboardClearSeconds = viewModel::setAutoClearClipboardSeconds,
                                     onSetAskBeforeDownload = viewModel::setAskBeforeDownload,
                                     onSetVideoDetection = viewModel::setVideoDetection,
                                     onSetDesktopDefault = viewModel::setDesktopModeDefault,

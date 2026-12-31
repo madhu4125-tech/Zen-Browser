@@ -434,7 +434,6 @@ fun SettingsScreen(
     onSetAutoTranslate: (Boolean) -> Unit,
     onSetWifiOnlyModels: (Boolean) -> Unit,
     onDeleteModel: (String) -> Unit,
-    onSetClipboardClearSeconds: (Int) -> Unit,
     onSetAskBeforeDownload: (Boolean) -> Unit,
     onSetVideoDetection: (Boolean) -> Unit,
     onSetDesktopDefault: (Boolean) -> Unit,
@@ -654,50 +653,6 @@ fun SettingsScreen(
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
-
-                    SettingsCategory.PASSWORDS -> item {
-                        EditorialCard {
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text("Hardware-backed biometric lock", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Always required (Class 3 / BIOMETRIC_STRONG with Keystore CryptoObject). Device PIN fallback is disabled to protect the encrypted vault key. Enrolling a new biometric invalidates the key for security.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Auto-clear clipboard", style = MaterialTheme.typography.titleMedium)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(15, 30, 60, 0).forEach { sec ->
-                                        OutlinedButton(onClick = { onSetClipboardClearSeconds(sec) }) {
-                                            Text(if (sec == 0) "Off" else "${sec}s")
-                                        }
-                                    }
-                                }
-                                Text(
-                                    "Current: ${if (preferences.autoClearClipboardSeconds == 0) "Off" else "${preferences.autoClearClipboardSeconds}s"}. Note: Android limits clearing clipboard in the background on some OS versions.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("System Autofill service", style = MaterialTheme.typography.titleMedium)
-                                OutlinedButton(onClick = {
-                                    runCatching {
-                                        context.startActivity(
-                                            Intent(Settings.ACTION_REQUEST_SET_AUTOFILL_SERVICE).apply {
-                                                data = android.net.Uri.parse("package:${context.packageName}")
-                                            }
-                                        )
-                                    }
-                                }) {
-                                    Text("Open Android Autofill Settings")
                                 }
                             }
                         }
